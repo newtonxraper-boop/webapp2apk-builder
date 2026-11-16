@@ -36,6 +36,25 @@ function restoreBounds(saved, workAreas) {
   return out;
 }
 
+/**
+ * A normal, centered window for the given work area (used when the app starts
+ * with the computer, and when kiosk mode is switched off) - never full screen.
+ */
+function centeredBounds(workArea) {
+  const wa = workArea && isNum(workArea.width) && isNum(workArea.height)
+    ? workArea : { x: 0, y: 0, width: 1366, height: 768 };
+  const ox = isNum(wa.x) ? wa.x : 0;
+  const oy = isNum(wa.y) ? wa.y : 0;
+  const width = Math.min(wa.width, Math.max(MIN_W, Math.min(1100, Math.round(wa.width * 0.7))));
+  const height = Math.min(wa.height, Math.max(MIN_H, Math.min(740, Math.round(wa.height * 0.75))));
+  return {
+    x: ox + Math.round((wa.width - width) / 2),
+    y: oy + Math.round((wa.height - height) / 2),
+    width,
+    height,
+  };
+}
+
 /** Debounced saver. `getState()` -> { bounds, maximized, fullscreen, minimized } for the window. */
 function trackWindow(win, store, key, timers) {
   const setT = (timers && timers.setTimeout) || setTimeout;
@@ -56,4 +75,4 @@ function trackWindow(win, store, key, timers) {
   return { saveNow: save };
 }
 
-module.exports = { restoreBounds, trackWindow, DEFAULTS };
+module.exports = { restoreBounds, trackWindow, centeredBounds, DEFAULTS };

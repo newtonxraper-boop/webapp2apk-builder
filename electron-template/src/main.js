@@ -28,7 +28,7 @@ const fs = require('fs');
 
 const { loadConfig, hostOf, sameHost, isSameSiteHost, isHttpUrl, siteDomain } = require('./lib/config');
 const { Store } = require('./lib/store');
-const { restoreBounds, trackWindow } = require('./lib/window-state');
+const { restoreBounds, trackWindow, centeredBounds } = require('./lib/window-state');
 const { normalizeCount, badgeLabel, badgePng } = require('./lib/badge');
 const { NetQuality } = require('./lib/netquality');
 const { shouldBlockRequest, shouldBlockByHeaders } = require('./lib/datasaver');
@@ -65,7 +65,11 @@ let mainWindow = null;
 let tray = null;
 let isQuitting = false; // true once the app is really quitting (Tray > Quit, Cmd+Q, update install...)
 let badgeCount = 0;
-const startedHidden = process.argv.includes('--hidden'); // launched by 'Open when the computer starts'
+// launched by 'Open when the computer starts' (--hidden is what older installs registered)
+const startedAtLogin = process.argv.includes('--at-login') || process.argv.includes('--hidden');
+// A start with the computer always opens a normal CENTERED window - never kiosk / full screen.
+// Cleared as soon as the person switches kiosk on themselves.
+let kioskSuppressed = startedAtLogin;
 let guest = null; // the ACTIVE page's <webview> webContents
 const guests = new Set(); // every live page (pages are kept alive in the background so Back/Forward don't reload)
 
@@ -127,6 +131,7 @@ function isOnline() {
 
 function isKiosk() {
   if (!config.kiosk_enabled) return false; // feature not included in this build
+  if (kioskSuppressed) return false;
   return store.has('kiosk_override') ? !!store.get('kiosk_override') : !!config.kiosk_enabled;
 }
 
@@ -495,12 +500,14 @@ const recentlyCached = new Map(); // url -> timestamp, to avoid re-fetching in a
 
 function cachePageInBackground(url) {
   if (!cache || !isOnline() || !cache.isCacheable(url)) return;
-  // The page just loaded from the network: replace its saved copy with the
+  // The page just loaded from the network: drop its saved copy and save the
   // fresh one right away (only a 2 s guard against duplicate load events).
   const last = recentlyCached.get(url) || 0;
   if (Date.now() - last < 2000) return;
   recentlyCached.set(url, Date.now());
   if (recentlyCached.size > 200) recentlyCached.clear();
+  // Same page loaded again: drop the old saved copy first, then save the fresh one.
+  try { if (cache.has(url)) cache.remove(url); } catch (e) { /* best-effort */ }
   cache.replaceFromNetwork(url).catch(() => {});
 }
 
@@ -676,6 +683,21 @@ function setBadge(n) {
 }
 
 // ----- start with the computer (Settings toggle; on by default) -----
+// The installer's "Launch when Windows starts" checkbox leaves startup-pref.txt ("1" / "0")
+// next to the app. Apply it once per install (by file time), so a later change in Settings wins.
+function applyInstallerStartupChoice() {
+  try {
+    if (process.platform !== 'win32' || !app.isPackaged) return;
+    const f = path.join(path.dirname(process.execPath), 'startup-pref.txt');
+    const st = fs.statSync(f);
+    const stamp = Math.round(st.mtimeMs);
+    if (store.get('installer_pref_stamp', 0) === stamp) return;
+    const v = String(fs.readFileSync(f, 'utf8')).trim();
+    if (v === '1' || v === '0') store.set('launch_at_login', v === '1');
+    store.set('installer_pref_stamp', stamp);
+  } catch (e) { /* no installer choice recorded - keep the default */ }
+}
+
 function launchAtLoginWanted() {
   return store.get('launch_at_login', true) !== false;
 }
@@ -684,16 +706,28 @@ function applyLaunchAtLogin() {
   try {
     // only register installed builds - never a dev/unpacked run
     if (!app.isPackaged || typeof app.setLoginItemSettings !== 'function') return;
-    // --hidden: when started by the system at sign-in, go straight to the tray
-    app.setLoginItemSettings({ openAtLogin: launchAtLoginWanted(), args: ['--hidden'] });
+    // --at-login: when started by the system at sign-in, open a normal centered window (not kiosk / full screen)
+    app.setLoginItemSettings({ openAtLogin: launchAtLoginWanted(), args: ['--at-login'] });
   } catch (e) { /* ignore - not supported on this system */ }
+}
+
+function centerWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  try {
+    if (mainWindow.isMaximized()) mainWindow.unmaximize();
+    mainWindow.setBounds(centeredBounds(screen.getPrimaryDisplay().workArea));
+  } catch (e) { /* cosmetic */ }
 }
 
 function applyKiosk() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   const on = isKiosk();
+  const was = typeof mainWindow.isKiosk === 'function' ? !!mainWindow.isKiosk() : false;
   mainWindow.setKiosk(on);
-  if (!on && mainWindow.isFullScreen() && process.platform !== 'darwin') mainWindow.setFullScreen(false);
+  if (!on) {
+    if (mainWindow.isFullScreen() && process.platform !== 'darwin') mainWindow.setFullScreen(false);
+    if (was) centerWindow(); // leaving kiosk -> back to a normal centered window
+  }
 }
 
 function lockNow() {
@@ -782,12 +816,19 @@ function createWindow(startUrl) {
   try {
     saved = restoreBounds(store.get('window_bounds', null), screen.getAllDisplays().map((d) => d.workArea));
   } catch (e) { /* first run / no screen info - use the defaults */ }
-  const hiddenStart = startedHidden && !!tray && runInBackgroundWanted() && !isKiosk();
+  if (startedAtLogin && !state.windowShownOnce) {
+    // starting with the computer: normal centered window, never maximised / kiosk
+    try {
+      const c = centeredBounds(screen.getPrimaryDisplay().workArea);
+      saved = { width: c.width, height: c.height, x: c.x, y: c.y, maximized: false };
+    } catch (e) { saved = Object.assign(restoreBounds(null), { maximized: false }); }
+  }
+  state.windowShownOnce = true;
   mainWindow = new BrowserWindow({
     width: saved.width,
     height: saved.height,
     ...(saved.x !== undefined ? { x: saved.x, y: saved.y } : {}),
-    show: !hiddenStart,
+    show: true,
     minWidth: 480,
     minHeight: 360,
     backgroundColor: config.primary_color || '#0f1115',
@@ -844,6 +885,9 @@ function createWindow(startUrl) {
     mainWindow.hide();
     lockNow();
   });
+
+  // coming back from a minimise while kiosk is on: cover the whole screen again
+  mainWindow.on('restore', () => { if (isKiosk()) applyKiosk(); });
 
   mainWindow.on('session-end', () => { isQuitting = true; }); // Windows sign-out / shutdown must not be blocked by hide-to-tray
 
@@ -1423,8 +1467,23 @@ function registerIpc() {
       return true;
     },
     'get-settings': () => settingsSnapshot(),
+    'win-minimize': () => {
+      if (!mainWindow || mainWindow.isDestroyed()) return false;
+      if (mainWindow.isKiosk && mainWindow.isKiosk()) mainWindow.setKiosk(false); // a kiosk window can't always minimise
+      mainWindow.minimize();
+      return true;
+    },
+    'win-exit-kiosk': () => {
+      kioskSuppressed = false;
+      store.set('kiosk_override', false);
+      applyKiosk();
+      broadcastState();
+      return isKiosk();
+    },
+    'win-close': () => { quitForReal(); return true; },
     'set-kiosk': (on) => {
       if (!config.kiosk_enabled) return false;
+      kioskSuppressed = false; // the person chose - honour it
       store.set('kiosk_override', !!on);
       applyKiosk();
       broadcastState();
@@ -1723,8 +1782,27 @@ function setupSession() {
 // startup
 // ---------------------------------------------------------------------------
 
+// If the app was uninstalled while it was running in the background, Windows can leave the
+// program files and the "start with the computer" entry behind - and the app then opens a
+// blank window at every start. NSIS always puts "Uninstall <name>.exe" next to the app, so if
+// that is gone we are a leftover: remove the startup entry and quit.
+function leftoverOfUninstall() {
+  try {
+    if (process.platform !== 'win32' || !app.isPackaged) return false;
+    const files = fs.readdirSync(path.dirname(process.execPath));
+    return !files.some((f) => /^uninstall.*\.exe$/i.test(f));
+  } catch (e) { return false; }
+}
+
 function start() {
   if (process.platform === 'win32') app.setAppUserModelId(config.package_name);
+
+  if (leftoverOfUninstall()) {
+    try { app.setLoginItemSettings({ openAtLogin: false }); } catch (e) { /* ignore */ }
+    try { app.setLoginItemSettings({ openAtLogin: false, path: process.execPath, args: ['--at-login'] }); } catch (e) { /* ignore */ }
+    app.quit();
+    return;
+  }
 
   // Own link scheme: the browser hands a finished Google sign-in back through it.
   try {
@@ -1761,6 +1839,7 @@ function start() {
   app.whenReady().then(() => {
     const userData = app.getPath('userData');
     store = new Store(path.join(userData, 'settings.json'));
+    applyInstallerStartupChoice();
     updater = new Updater({
       platform: process.platform,
       dir: path.join(userData, 'updates'),

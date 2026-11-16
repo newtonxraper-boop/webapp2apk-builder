@@ -114,6 +114,15 @@
   #tbDot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); flex: 0 0 auto; transition: background .3s, box-shadow .3s; }
   #tbDot.off { background: #b45309; box-shadow: 0 0 8px #b45309; }
   body.kiosk #titlebar { display: none; }
+  /* Kiosk = whole screen, but with minimise / exit-kiosk / close so it is easy to get out of */
+  #kioskControls { display: none; position: fixed; top: 0; right: 0; z-index: 2147483000; -webkit-app-region: no-drag;
+    background: rgba(11,38,40,.94); border-bottom-left-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+  body.kiosk #kioskControls { display: flex; }
+  #kioskControls button { width: 46px; height: 32px; border: none; background: transparent; color: #fff; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; -webkit-app-region: no-drag; }
+  #kioskControls button:hover { background: rgba(255,255,255,.14); }
+  #kioskControls button.kclose:hover { background: #e81123; }
+  #kioskControls svg { width: 12px; height: 12px; display: block; }
   .i { width: 18px; height: 18px; display: block; }
   .tbtn-group { display: flex; align-items: center; gap: 2px; -webkit-app-region: no-drag; flex: 0 0 auto; }
   .tbtn { width: 30px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 8px;
@@ -304,6 +313,11 @@
 </head>
 <body>
 <div id="app">
+  <div id="kioskControls">
+    <button type="button" id="kMin" title="Minimise" aria-label="Minimise"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1"><path d="M1 6h10"/></svg></button>
+    <button type="button" id="kExit" title="Exit kiosk (back to a normal window)" aria-label="Exit kiosk"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1"><rect x="1.5" y="1.5" width="9" height="9" rx="1"/></svg></button>
+    <button type="button" id="kClose" class="kclose" title="Close" aria-label="Close"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1"><path d="M1 1l10 10M11 1L1 11"/></svg></button>
+  </div>
   <div id="titlebar"><div class="tbtn-group" id="tbNav"><button type="button" class="tbtn" id="backBtn" title="Back" aria-label="Back" disabled><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button><button type="button" class="tbtn" id="fwdBtn" title="Forward" aria-label="Forward" disabled><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></button><button type="button" class="tbtn" id="refreshBtn" title="Refresh" aria-label="Refresh"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button></div><img src="icon.png" alt="" onerror="this.style.display='none'"><span id="tbName"></span><span id="tbSep">&middot;</span><span id="tbTitle"></span><span id="tbDot" title="Connection"></span><div class="tbtn-group" id="tbActions"><button type="button" class="tbtn" id="dlBtn" title="Downloads" aria-label="Downloads" style="display:none"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></button><button type="button" class="tbtn" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button></div></div>
   <div id="offlineBanner" class="banner">No internet connection &middot; click to retry</div>
   <div id="updateBanner" class="banner">A new version is available - click to download</div>
@@ -944,6 +958,9 @@
       refreshSettings();
     });
 
+    $('kMin').addEventListener('click', () => api.invoke('win-minimize'));
+    $('kExit').addEventListener('click', () => api.invoke('win-exit-kiosk'));
+    $('kClose').addEventListener('click', () => api.invoke('win-close'));
     $('kioskSwitch').addEventListener('change', () => api.invoke('set-kiosk', $('kioskSwitch').checked));
     $('loginStartSwitch').addEventListener('change', () => api.invoke('set-launch-at-login', $('loginStartSwitch').checked));
     $('saverSelect').addEventListener('change', () => api.invoke('set-data-saver', $('saverSelect').value));

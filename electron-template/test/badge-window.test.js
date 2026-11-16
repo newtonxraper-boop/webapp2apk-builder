@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('events');
 const { badgePng, badgeLabel, normalizeCount } = require('../src/lib/badge');
-const { restoreBounds, trackWindow } = require('../src/lib/window-state');
+const { restoreBounds, trackWindow, centeredBounds } = require('../src/lib/window-state');
 
 test('badge label / count normalising', () => {
   assert.strictEqual(normalizeCount(-3), 0);
@@ -49,4 +49,15 @@ test('trackWindow saves bounds (debounced) and on close', () => {
   assert.deepStrictEqual(saved[0], ['wb', { x: 1, y: 2, width: 800, height: 600, maximized: false }]);
   win.emit('close');
   assert.strictEqual(saved.length, 2);
+});
+
+test('centeredBounds gives a normal window centered in the work area (never full screen)', () => {
+  const wa = { x: 0, y: 0, width: 1920, height: 1040 };
+  const b = centeredBounds(wa);
+  assert.ok(b.width < wa.width && b.height < wa.height);
+  assert.strictEqual(b.x, Math.round((wa.width - b.width) / 2));
+  assert.strictEqual(b.y, Math.round((wa.height - b.height) / 2));
+  const small = centeredBounds({ x: 10, y: 20, width: 800, height: 500 });
+  assert.ok(small.width <= 800 && small.height <= 500 && small.x >= 10 && small.y >= 20);
+  assert.ok(centeredBounds(null).width > 0);
 });

@@ -215,6 +215,20 @@ async function main() {
     console.log(`WARNING: could not copy icon into src/: ${e.message}`);
   }
 
+  // Branded installer artwork (sidebar + header), drawn from the app icon and colours
+  try {
+    await require('./make_installer_art').makeInstallerArt({
+      iconPath: BUILD_ICON,
+      appName,
+      primary: primaryColor,
+      accent: accentColor,
+      outDir: path.join(TEMPLATE_ROOT, 'build'),
+    });
+    console.log('Installer artwork generated.');
+  } catch (e) {
+    console.log(`WARNING: could not draw installer artwork (default artwork kept): ${e.message}`);
+  }
+
   console.log('Resources generated successfully under electron-template/');
   console.log(`App name: ${appName}`);
   console.log(`App URL: ${appUrl}`);
