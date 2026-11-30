@@ -1,22 +1,21 @@
 package com.webapp2apk.generated;
 
+import android.app.Activity;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.content.Intent;
-
-import androidx.appcompat.app.AppCompatActivity;
-import androidx.browser.trusted.TwaLauncher;
 
 /**
- * "Chrome mode": shows the site full screen inside this app, but rendered by the real Chrome
+ * "Chrome mode": shows the site full screen inside this app, rendered by the real Chrome
  * (a Trusted Web Activity) instead of Android WebView, so YouTube and Google treat it like Chrome.
- * If the site has not published its assetlinks.json for this app yet, Chrome falls back to a
+ * If the site has not published its assetlinks.json for this app yet, Chrome shows it as a
  * Chrome Custom Tab (same Chrome engine and sign-in, with a small address bar on top).
+ * The androidbrowserhelper TwaLauncher is called by reflection so the build never depends on its exact signature.
  */
-public class ChromeHostActivity extends AppCompatActivity {
+public class ChromeHostActivity extends Activity {
     static final String EXTRA_URL = "chrome_mode_url";
 
-    private TwaLauncher launcher;
+    private Object launcher;
     private boolean launched = false;
 
     @Override
@@ -26,16 +25,18 @@ public class ChromeHostActivity extends AppCompatActivity {
         if (url == null || url.isEmpty()) { finish(); return; }
         Uri uri = Uri.parse(url);
         try {
-            launcher = new TwaLauncher(this);
-            launcher.launch(uri);
+            Class<?> c = Class.forName("com.google.androidbrowserhelper.trusted.TwaLauncher");
+            launcher = c.getConstructor(android.content.Context.class).newInstance(this);
+            c.getMethod("launch", Uri.class).invoke(launcher, uri);
             launched = true;
         } catch (Throwable t) {
-            if (!CustomTabsHelper.open(this, uri, CustomTabsHelper.resolveToolbarColor(this))) {
+            launcher = null;
+            if (CustomTabsHelper.open(this, uri, CustomTabsHelper.resolveToolbarColor(this))) {
+                launched = true;
+            } else {
                 try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { }
                 finish();
-                return;
             }
-            launched = true;
         }
     }
 
@@ -49,7 +50,7 @@ public class ChromeHostActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         if (launcher != null) {
-            try { launcher.destroy(); } catch (Throwable ignored) { }
+            try { launcher.getClass().getMethod("destroy").invoke(launcher); } catch (Throwable ignored) { }
         }
         super.onDestroy();
     }

@@ -84,6 +84,9 @@ dependencies {
     // (back gesture returns straight to the app) instead of switching to a
     // separate browser app.
     implementation 'androidx.browser:browser:1.8.0'
+    // Chrome mode (TuneBox-type apps): shows the site through real Chrome as a Trusted Web Activity.
+    // Provides androidx-browser-helper's TwaLauncher (used by ChromeHostActivity).
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
     // Lets the app send its X-Requested-With header only to its own site (see MainActivity.setupWebView).
     implementation 'androidx.webkit:webkit:1.11.0'
     // QR/barcode scanning bridge (window.AndroidScanQR) - a ready-made

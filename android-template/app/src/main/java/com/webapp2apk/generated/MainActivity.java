@@ -637,6 +637,36 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** Reports "Google Chrome" in the Sec-CH-UA client hints. Reflection keeps the build safe on any androidx.webkit version. */
+    private void applyChromeClientHints(WebSettings settings) {
+        try {
+            if (!WebViewFeature.isFeatureSupported("USER_AGENT_METADATA")) return;
+            String full = "124.0.0.0";
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("Chrome/(\\d+(?:\\.\\d+){3})").matcher(String.valueOf(settings.getUserAgentString()));
+            if (m.find()) full = m.group(1);
+            String major = full.substring(0, full.indexOf('.'));
+            Class<?> uamC = Class.forName("androidx.webkit.UserAgentMetadata");
+            Class<?> uamB = Class.forName("androidx.webkit.UserAgentMetadata$Builder");
+            Class<?> bvB = Class.forName("androidx.webkit.UserAgentMetadata$BrandVersion$Builder");
+            Object current = WebSettingsCompat.class.getMethod("getUserAgentMetadata", WebSettings.class).invoke(null, settings);
+            java.util.List<Object> brands = new java.util.ArrayList<>();
+            String[][] defs = { {"Chromium", major, full}, {"Google Chrome", major, full}, {"Not-A.Brand", "99", "99.0.0.0"} };
+            for (String[] d : defs) {
+                Object b = bvB.getConstructor().newInstance();
+                bvB.getMethod("setBrand", String.class).invoke(b, d[0]);
+                bvB.getMethod("setMajorVersion", String.class).invoke(b, d[1]);
+                bvB.getMethod("setFullVersion", String.class).invoke(b, d[2]);
+                brands.add(bvB.getMethod("build").invoke(b));
+            }
+            Object builder = uamB.getConstructor(uamC).newInstance(current);
+            uamB.getMethod("setBrandVersionList", java.util.List.class).invoke(builder, brands);
+            uamB.getMethod("setFullVersion", String.class).invoke(builder, full);
+            Object meta = uamB.getMethod("build").invoke(builder);
+            WebSettingsCompat.class.getMethod("setUserAgentMetadata", WebSettings.class, uamC).invoke(null, settings, meta);
+        } catch (Throwable ignored) { /* older WebView: keep default hints */ }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void setupWebView() {
         applySystemThemeBackground();
@@ -665,28 +695,7 @@ public class MainActivity extends AppCompatActivity {
 
         // Modern WebView also sends "Sec-CH-UA" client hints that name the browser "Android WebView".
         // Changing the user agent text does not change those, and YouTube reads them. Report Chrome instead.
-        try {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
-                String full = "124.0.0.0";
-                java.util.regex.Matcher cm = java.util.regex.Pattern
-                        .compile("Chrome/(\\d+(?:\\.\\d+){3})").matcher(settings.getUserAgentString());
-                if (cm.find()) full = cm.group(1);
-                String major = full.contains(".") ? full.substring(0, full.indexOf('.')) : full;
-                java.util.List<androidx.webkit.UserAgentMetadata.BrandVersion> brands = new java.util.ArrayList<>();
-                brands.add(new androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Chromium").setMajorVersion(major).setFullVersion(full).build());
-                brands.add(new androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Google Chrome").setMajorVersion(major).setFullVersion(full).build());
-                brands.add(new androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
-                        .setBrand("Not-A.Brand").setMajorVersion("99").setFullVersion("99.0.0.0").build());
-                androidx.webkit.UserAgentMetadata meta = new androidx.webkit.UserAgentMetadata.Builder(
-                        WebSettingsCompat.getUserAgentMetadata(settings))
-                        .setBrandVersionList(brands)
-                        .setFullVersion(full)
-                        .build();
-                WebSettingsCompat.setUserAgentMetadata(settings, meta);
-            }
-        } catch (Throwable ignored) { /* older WebView: keep default hints */ }
+        applyChromeClientHints(settings);
 
         // Android WebView adds "X-Requested-With: <package name>" to EVERY request, including the
         // YouTube player a site embeds. Send it only to the app's own site (like the desktop app does),
