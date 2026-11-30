@@ -44,6 +44,8 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -622,6 +624,20 @@ public class MainActivity extends AppCompatActivity {
         settings.setBuiltInZoomControls(false);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(true);
+
+        // Android WebView adds "X-Requested-With: <package name>" to EVERY request, including the
+        // YouTube player a site embeds. Send it only to the app's own site (like the desktop app does),
+        // so third parties such as YouTube see an ordinary page request instead of an app client.
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+                Uri hu = Uri.parse(homeUrl);
+                if (hu.getScheme() != null && hu.getHost() != null) {
+                    java.util.Set<String> allow = new java.util.HashSet<>();
+                    allow.add(hu.getScheme() + "://" + hu.getHost() + (hu.getPort() > 0 ? ":" + hu.getPort() : ""));
+                    WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, allow);
+                }
+            }
+        } catch (Throwable ignored) { /* older WebView: header behaves as before */ }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
