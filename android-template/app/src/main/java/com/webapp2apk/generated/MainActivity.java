@@ -637,6 +637,31 @@ public class MainActivity extends AppCompatActivity {
             }
         } catch (Throwable ignored) { /* keep the default user agent */ }
 
+        // Modern WebView also sends "Sec-CH-UA" client hints that name the browser "Android WebView".
+        // Changing the user agent text does not change those, and YouTube reads them. Report Chrome instead.
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+                String full = "124.0.0.0";
+                java.util.regex.Matcher cm = java.util.regex.Pattern
+                        .compile("Chrome/(\\d+(?:\\.\\d+){3})").matcher(settings.getUserAgentString());
+                if (cm.find()) full = cm.group(1);
+                String major = full.contains(".") ? full.substring(0, full.indexOf('.')) : full;
+                java.util.List<androidx.webkit.UserAgentMetadata.BrandVersion> brands = new java.util.ArrayList<>();
+                brands.add(new androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand("Chromium").setMajorVersion(major).setFullVersion(full).build());
+                brands.add(new androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand("Google Chrome").setMajorVersion(major).setFullVersion(full).build());
+                brands.add(new androidx.webkit.UserAgentMetadata.BrandVersion.Builder()
+                        .setBrand("Not-A.Brand").setMajorVersion("99").setFullVersion("99.0.0.0").build());
+                androidx.webkit.UserAgentMetadata meta = new androidx.webkit.UserAgentMetadata.Builder(
+                        WebSettingsCompat.getUserAgentMetadata(settings))
+                        .setBrandVersionList(brands)
+                        .setFullVersion(full)
+                        .build();
+                WebSettingsCompat.setUserAgentMetadata(settings, meta);
+            }
+        } catch (Throwable ignored) { /* older WebView: keep default hints */ }
+
         // Android WebView adds "X-Requested-With: <package name>" to EVERY request, including the
         // YouTube player a site embeds. Send it only to the app's own site (like the desktop app does),
         // so third parties such as YouTube see an ordinary page request instead of an app client.
