@@ -625,6 +625,18 @@ public class MainActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(true);
 
+        // The default WebView user agent contains "; wv" and "Version/4.0", which tells YouTube (and Google
+        // sign-in) this is an app's embedded browser. YouTube then answers its embedded player with
+        // "Sign in to confirm you're not a bot" and the song never plays. Present the same user agent as
+        // Chrome on Android instead.
+        try {
+            String ua = settings.getUserAgentString();
+            if (ua != null) {
+                ua = ua.replace("; wv)", ")").replace(" Version/4.0", "");
+                settings.setUserAgentString(ua);
+            }
+        } catch (Throwable ignored) { /* keep the default user agent */ }
+
         // Android WebView adds "X-Requested-With: <package name>" to EVERY request, including the
         // YouTube player a site embeds. Send it only to the app's own site (like the desktop app does),
         // so third parties such as YouTube see an ordinary page request instead of an app client.
