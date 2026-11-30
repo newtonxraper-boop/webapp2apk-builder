@@ -127,6 +127,11 @@
         </activity>
 
         <activity
+            android:name="com.webapp2apk.generated.ChromeHostActivity"
+            android:exported="false"
+            android:theme="@style/Theme.WebApp2Apk" />
+
+        <activity
             android:name="com.webapp2apk.generated.LockActivity"
             android:exported="false"
             android:launchMode="singleTask"

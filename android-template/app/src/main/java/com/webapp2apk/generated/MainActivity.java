@@ -131,6 +131,7 @@ public class MainActivity extends AppCompatActivity {
     private View syncPendingSendNowButton;
 
     private String homeUrl;
+    private boolean chromeModeExit = false;
     private boolean filecameraEnabled;
 
     // NFC tap bridge state (see NfcBridge.java / nfc lifecycle methods below).
@@ -240,6 +241,30 @@ public class MainActivity extends AppCompatActivity {
         JSONObject config = App.appConfig;
         homeUrl = config.optString("app_url", getString(R.string.app_url));
         filecameraEnabled = config.optBoolean("filecamera_enabled", true);
+
+        // "Chrome mode": for sites that need the real Chrome browser (YouTube refuses to play inside an
+        // app's built-in browser). Switched on by the chrome_mode build option, or by ending the app
+        // address with #chrome. The site then runs full screen inside this app but rendered by Chrome
+        // itself (a Trusted Web Activity - see ChromeHostActivity), and this screen closes.
+        boolean chromeMode = config.optBoolean("chrome_mode", false);
+        try {
+            Uri hu0 = Uri.parse(homeUrl);
+            if ("chrome".equalsIgnoreCase(hu0.getFragment())) {
+                chromeMode = true;
+                homeUrl = hu0.buildUpon().fragment(null).build().toString();
+            }
+        } catch (Exception ignored) { }
+        if (chromeMode) {
+            String target = homeUrl;
+            String dl = resolveDeepLinkUrl(getIntent());
+            if (dl != null) target = dl;
+            Intent ci = new Intent(this, ChromeHostActivity.class);
+            ci.putExtra(ChromeHostActivity.EXTRA_URL, target);
+            startActivity(ci);
+            chromeModeExit = true;
+            finish();
+            return;
+        }
 
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
@@ -380,6 +405,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (chromeModeExit) return;   // Chrome mode: this screen only handed the site over to Chrome
         if (activeInstance == this) activeInstance = null;
         stopWebViewWatchdog();
         cancelQueueRetry();

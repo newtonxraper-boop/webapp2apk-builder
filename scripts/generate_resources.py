@@ -231,6 +231,7 @@ def main():
     push_enabled = bool_literal("PUSH_ENABLED", False)
     filecamera_enabled = bool_literal("FILECAMERA_ENABLED", True)
     kiosk_enabled = bool_literal("KIOSK_ENABLED", False)
+    chrome_mode = bool_literal("CHROME_MODE", False)
     # "Stay active in background" default for this build (the person can still
     # switch it off in the app's Settings screen).
     background_enabled = bool_literal("BACKGROUND_ENABLED", True)
@@ -273,6 +274,7 @@ def main():
         "{{PUSH_ENABLED}}": push_enabled,
         "{{FILECAMERA_ENABLED}}": filecamera_enabled,
         "{{KIOSK_ENABLED}}": kiosk_enabled,
+        "{{CHROME_MODE}}": chrome_mode,
         "{{BACKGROUND_ENABLED}}": background_enabled,
         "{{UPDATE_CHECK_URL}}": update_check_url,
         "{{VERSION_CODE}}": version_code,
