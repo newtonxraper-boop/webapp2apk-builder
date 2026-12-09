@@ -11,7 +11,7 @@ android {
     // applicationId is what actually needs to vary per generated app (Play Store identity),
     // so only that is templated.
     namespace "com.webapp2apk.generated"
-    compileSdk 34
+    compileSdk {{COMPILE_SDK}}
 
     defaultConfig {
         applicationId "{{PACKAGE_NAME}}"
@@ -20,6 +20,7 @@ android {
         versionCode {{VERSION_CODE}}
         versionName "{{VERSION_NAME}}"
         multiDexEnabled true
+        {{GECKO_ABI}}
     }
 
     signingConfigs {
@@ -45,8 +46,8 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_1_8
-        targetCompatibility JavaVersion.VERSION_1_8
+        sourceCompatibility JavaVersion.{{JAVA_VERSION}}
+        targetCompatibility JavaVersion.{{JAVA_VERSION}}
     }
 
     packagingOptions {
@@ -89,6 +90,9 @@ dependencies {
     implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
     // Lets the app send its X-Requested-With header only to its own site (see MainActivity.setupWebView).
     implementation 'androidx.webkit:webkit:1.11.0'
+    // Gecko mode (optional, only present when the build is made with gecko_mode=true):
+    // Firefox's engine embedded in the app. Empty line otherwise.
+    {{GECKO_DEPENDENCY}}
     // QR/barcode scanning bridge (window.AndroidScanQR) - a ready-made
     // scanner Activity, no CameraX/ML Kit setup required.
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'

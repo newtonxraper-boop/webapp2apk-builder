@@ -4,17 +4,18 @@ buildscript {
         mavenCentral()
     }
     dependencies {
-        classpath 'com.android.tools.build:gradle:8.4.0'
+        classpath 'com.android.tools.build:gradle:{{AGP_VERSION}}'
     }
 }
 
 plugins {
-    id 'com.android.application' version '8.4.0' apply false
+    id 'com.android.application' version '{{AGP_VERSION}}' apply false
 }
 
 allprojects {
     repositories {
         google()
         mavenCentral()
+        {{GECKO_REPO}}
     }
 }

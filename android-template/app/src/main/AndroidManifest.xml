@@ -126,6 +126,8 @@
             </intent-filter>
         </activity>
 
+        {{GECKO_ACTIVITY}}
+
         <activity
             android:name="com.webapp2apk.generated.ChromeHostActivity"
             android:exported="false"

@@ -132,6 +132,10 @@ public class MainActivity extends AppCompatActivity {
 
     private String homeUrl;
     private boolean chromeModeExit = false;
+    // Gecko video-only mode: YouTube videos tapped inside the page open in a GeckoView player screen.
+    private boolean geckoVideoEnabled = false;
+    private volatile long lastTouchMs = 0;
+    private long lastGeckoVideoMs = 0;
     private boolean filecameraEnabled;
 
     // NFC tap bridge state (see NfcBridge.java / nfc lifecycle methods below).
@@ -247,13 +251,41 @@ public class MainActivity extends AppCompatActivity {
         // address with #chrome. The site then runs full screen inside this app but rendered by Chrome
         // itself (a Trusted Web Activity - see ChromeHostActivity), and this screen closes.
         boolean chromeMode = config.optBoolean("chrome_mode", false);
+        boolean geckoMode = config.optBoolean("gecko_mode", false);
         try {
             Uri hu0 = Uri.parse(homeUrl);
-            if ("chrome".equalsIgnoreCase(hu0.getFragment())) {
+            String frag0 = hu0.getFragment();
+            if ("chrome".equalsIgnoreCase(frag0)) {
                 chromeMode = true;
+                geckoMode = false;   // #chrome asks for Chrome mode, which wins over Gecko
+                homeUrl = hu0.buildUpon().fragment(null).build().toString();
+            } else if ("gecko".equalsIgnoreCase(frag0)) {
+                geckoMode = true;
                 homeUrl = hu0.buildUpon().fragment(null).build().toString();
             }
         } catch (Exception ignored) { }
+        // "Gecko mode": Firefox's engine (GeckoView) inside the app. The activity only exists in builds
+        // made with gecko_mode=true, so it is looked up by name; if it is missing the app carries on
+        // with Chrome mode (if on) or the normal built-in browser.
+        if (geckoMode) {
+            try {
+                Class.forName("com.webapp2apk.generated.GeckoHostActivity");
+                String gTarget = homeUrl;
+                String gDl = resolveDeepLinkUrl(getIntent());
+                if (gDl != null) gTarget = gDl;
+                Intent gi = new Intent();
+                gi.setClassName(this, "com.webapp2apk.generated.GeckoHostActivity");
+                gi.putExtra("gecko_mode_url", gTarget);
+                startActivity(gi);
+                chromeModeExit = true;
+                finish();
+                return;
+            } catch (Throwable ignored) { }
+        }
+        try {
+            Class.forName("com.webapp2apk.generated.GeckoHostActivity");
+            geckoVideoEnabled = config.optBoolean("gecko_video", false) && !chromeMode && !geckoMode;
+        } catch (Throwable ignored) { geckoVideoEnabled = false; }
         if (chromeMode) {
             String target = homeUrl;
             String dl = resolveDeepLinkUrl(getIntent());
@@ -476,6 +508,45 @@ public class MainActivity extends AppCompatActivity {
     }
 
     // Colour status bar, top bar, tab bar and nav strip from the page's own background.
+    /** Returns the 11-character YouTube video id of an embed / watch / shorts / youtu.be link, else null. */
+    private static String youtubeVideoId(Uri u, boolean embedOnly) {
+        if (u == null || u.getHost() == null) return null;
+        String h = u.getHost().toLowerCase();
+        String p = u.getPath() == null ? "" : u.getPath();
+        java.util.regex.Matcher m;
+        if (h.equals("youtube.com") || h.endsWith(".youtube.com") || h.equals("youtube-nocookie.com") || h.endsWith(".youtube-nocookie.com")) {
+            m = java.util.regex.Pattern.compile("^/embed/([A-Za-z0-9_-]{11})").matcher(p);
+            if (m.find()) return m.group(1);
+            if (embedOnly) return null;
+            m = java.util.regex.Pattern.compile("^/(?:shorts|live)/([A-Za-z0-9_-]{11})").matcher(p);
+            if (m.find()) return m.group(1);
+            if (p.equals("/watch")) {
+                String v = u.getQueryParameter("v");
+                if (v != null && v.matches("[A-Za-z0-9_-]{11}")) return v;
+            }
+        } else if (!embedOnly && h.equals("youtu.be")) {
+            m = java.util.regex.Pattern.compile("^/([A-Za-z0-9_-]{11})").matcher(p);
+            if (m.find()) return m.group(1);
+        }
+        return null;
+    }
+
+    /** Opens the Gecko player screen for a YouTube video (Gecko video-only mode). */
+    private void startGeckoVideo(String id) {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastGeckoVideoMs < 2500) return;   // one tap can fire several requests
+        lastGeckoVideoMs = now;
+        try {
+            Intent gi = new Intent();
+            gi.setClassName(this, "com.webapp2apk.generated.GeckoHostActivity");
+            gi.putExtra("gecko_mode_url", "https://www.youtube.com/watch?v=" + id);
+            startActivity(gi);
+        } catch (Throwable t) {
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=" + id))); }
+            catch (Exception ignored) { }
+        }
+    }
+
     private void applyChromeColor(int bg) {
         Window window = getWindow();
         window.setStatusBarColor(bg);
@@ -744,11 +815,29 @@ public class MainActivity extends AppCompatActivity {
         cookieManager.setAcceptThirdPartyCookies(webView, true);
 
 
+        webView.setOnTouchListener((v, e) -> {
+            lastTouchMs = android.os.SystemClock.uptimeMillis();
+            return false;
+        });
+
         webView.setWebViewClient(new WebViewClient() {
             private boolean cacheRetryInProgress = false;
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                if (geckoVideoEnabled && !request.isForMainFrame()) {
+                    // A YouTube player frame the person just tapped: play it in Gecko instead.
+                    String ytId = youtubeVideoId(request.getUrl(), true);
+                    if (ytId != null && android.os.SystemClock.uptimeMillis() - lastTouchMs < 4000) {
+                        final String vid = ytId;
+                        runOnUiThread(() -> startGeckoVideo(vid));
+                        String msg = "<html><body style='margin:0;background:#000;color:#bbb;font:14px sans-serif;"
+                                + "display:flex;align-items:center;justify-content:center;height:100vh;text-align:center'>"
+                                + "Playing in the video player. Tap the video again to replay.</body></html>";
+                        return new WebResourceResponse("text/html", "utf-8",
+                                new java.io.ByteArrayInputStream(msg.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    }
+                }
                 if (!request.isForMainFrame()) return handleSubresource(request);
                 return maybeServeFromOfflineCache(request);
             }
@@ -761,6 +850,11 @@ public class MainActivity extends AppCompatActivity {
 
                 if (!scheme.equals("http") && !scheme.equals("https")) {
                     return openExternally(uri);
+                }
+
+                if (geckoVideoEnabled && request.hasGesture()) {
+                    String ytId = youtubeVideoId(uri, false);
+                    if (ytId != null) { startGeckoVideo(ytId); return true; }
                 }
 
                 String path = uri.getPath();

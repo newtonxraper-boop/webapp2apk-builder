@@ -11,6 +11,8 @@
   "update_check_url": "{{UPDATE_CHECK_URL}}",
   "build_id": "{{REQUEST_ID}}",
   "background_enabled": {{BACKGROUND_ENABLED}},
-  "chrome_mode": {{CHROME_MODE}}
+  "chrome_mode": {{CHROME_MODE}},
+  "gecko_mode": {{GECKO_MODE}},
+  "gecko_video": {{GECKO_VIDEO}}
 }
 
