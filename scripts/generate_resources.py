@@ -15,7 +15,6 @@ import io
 import json
 import os
 import re
-import shutil
 import time
 import urllib.request
 from urllib.parse import urlparse
@@ -23,8 +22,6 @@ from urllib.parse import urlparse
 TEMPLATE_ROOT = "android-template"
 
 # Only touch text-based files; skip binary assets (png, keystore, etc.)
-# GeckoView (Firefox engine) release used by gecko_mode builds - published on maven.mozilla.org.
-GECKO_VERSION = "143.0.20251003115653"
 TEXT_EXTENSIONS = {".xml", ".gradle", ".json", ".java", ".properties", ".pro", ".txt", ".md", ".html"}
 
 MIPMAP_SIZES = {
@@ -235,23 +232,6 @@ def main():
     filecamera_enabled = bool_literal("FILECAMERA_ENABLED", True)
     kiosk_enabled = bool_literal("KIOSK_ENABLED", False)
     chrome_mode = bool_literal("CHROME_MODE", False)
-    # Gecko (Firefox engine, so YouTube plays) has two levels:
-    #   video-only (DEFAULT, gecko_mode blank or "video"): the app stays the normal built-in browser with all its
-    #     native features, and only when a YouTube video is tapped does a Gecko screen open to play it.
-    #   full ("true", or an app address ending in #gecko): the whole site runs inside Gecko.
-    #   off ("false"), or Chrome mode asked for (chrome_mode=true / #chrome): no Gecko.
-    _frag = urlparse(app_url).fragment.lower()
-    _gecko_raw = os.environ.get("GECKO_MODE", "").strip().lower()
-    gecko_full = "false"
-    gecko_video = "false"
-    if _frag == "gecko" or _gecko_raw in ("true", "1", "full"):
-        gecko_full = "true"
-    elif _gecko_raw in ("false", "0", "off"):
-        pass
-    elif not (chrome_mode == "true" or _frag == "chrome"):
-        gecko_video = "true"
-    # "include" = the GeckoView engine is packed into the APK (adds ~50-80 MB)
-    gecko_mode = "true" if (gecko_full == "true" or gecko_video == "true") else "false"
     # "Stay active in background" default for this build (the person can still
     # switch it off in the app's Settings screen).
     background_enabled = bool_literal("BACKGROUND_ENABLED", True)
@@ -295,25 +275,6 @@ def main():
         "{{FILECAMERA_ENABLED}}": filecamera_enabled,
         "{{KIOSK_ENABLED}}": kiosk_enabled,
         "{{CHROME_MODE}}": chrome_mode,
-        "{{GECKO_MODE}}": gecko_full,
-        "{{GECKO_VIDEO}}": gecko_video,
-        # Gecko mode adds ~50-80 MB to the APK, so everything it needs is only filled in when asked for.
-        "{{COMPILE_SDK}}": "35" if gecko_mode == "true" else "34",
-        # GeckoView pulls androidx.core 1.16, which needs Android Gradle plugin 8.6+ (Gradle 8.7 is enough for 8.6.1).
-        "{{AGP_VERSION}}": "8.6.1" if gecko_mode == "true" else "8.4.0",
-        "{{JAVA_VERSION}}": "VERSION_17" if gecko_mode == "true" else "VERSION_1_8",
-        "{{GECKO_REPO}}": (
-            "maven { url 'https://maven.mozilla.org/maven2/' }" if gecko_mode == "true" else ""),
-        "{{GECKO_DEPENDENCY}}": (
-            "implementation 'org.mozilla.geckoview:geckoview-omni:" + GECKO_VERSION + "'"
-            if gecko_mode == "true" else ""),
-        "{{GECKO_ABI}}": (
-            "ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }" if gecko_mode == "true" else ""),
-        "{{GECKO_ACTIVITY}}": (
-            '<activity android:name="com.webapp2apk.generated.GeckoHostActivity" '
-            'android:exported="false" '
-            'android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout|uiMode" '
-            'android:theme="@style/Theme.WebApp2Apk" />' if gecko_mode == "true" else ""),
         "{{BACKGROUND_ENABLED}}": background_enabled,
         "{{UPDATE_CHECK_URL}}": update_check_url,
         "{{VERSION_CODE}}": version_code,
@@ -329,13 +290,6 @@ def main():
         if value:
             replacements[placeholder] = value
         # else: intentionally leave placeholder in place
-
-    if gecko_mode == "true":
-        src = os.path.join(TEMPLATE_ROOT, "optional", "GeckoHostActivity.java.txt")
-        dst = os.path.join(TEMPLATE_ROOT, "app", "src", "main", "java", "com", "webapp2apk",
-                           "generated", "GeckoHostActivity.java")
-        shutil.copyfile(src, dst)
-        print("Gecko mode ON: GeckoHostActivity.java added")
 
     updated_files = []
     for dirpath, _dirnames, filenames in os.walk(TEMPLATE_ROOT):
@@ -370,7 +324,7 @@ def main():
     print(f"Package name (applicationId): {package_name}")
     print(f"Version: {version_name} (versionCode {version_code})")
     print(f"Primary color: {primary_color}  Primary dark: {primary_dark_color}  Accent: {accent_color}")
-    print(f"splash_enabled={splash_enabled} push_enabled={push_enabled} filecamera_enabled={filecamera_enabled} kiosk_enabled={kiosk_enabled} chrome_mode={chrome_mode} gecko_full={gecko_full} gecko_video={gecko_video}")
+    print(f"splash_enabled={splash_enabled} push_enabled={push_enabled} filecamera_enabled={filecamera_enabled} kiosk_enabled={kiosk_enabled}")
     print(f"Nav tabs: {nav_tab_count}")
     print(f"Custom icon applied: {icon_applied}")
     print(f"Text files updated: {len(updated_files)}")

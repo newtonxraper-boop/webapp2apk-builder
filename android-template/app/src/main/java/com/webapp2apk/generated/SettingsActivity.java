@@ -49,6 +49,7 @@ public class SettingsActivity extends AppCompatActivity {
         setupSyncRow();
         setupClearCacheRow();
         setupUpdateRows();
+        setupGoogleSignInRow();
         setupBatteryOptimizationRow();
         setupLanguageRow();
         setupVersionText();
@@ -101,6 +102,43 @@ public class SettingsActivity extends AppCompatActivity {
                 // still saved either way, and MainActivity re-applies it
                 // correctly on its own next resume regardless.
             }
+        });
+    }
+
+    /** "YouTube sign-in": keep the person's email and open Google's own sign-in page with it filled in. */
+    private void setupGoogleSignInRow() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        TextView subtext = findViewById(R.id.googleSignInSubtext);
+        TextView button = findViewById(R.id.googleSignInButton);
+        String saved = prefs.getString("google_signin_email", "");
+        if (!saved.isEmpty()) {
+            subtext.setText("Email: " + saved + ". Tap to sign in again or change it.");
+            button.setText("Sign in / change email");
+        }
+        button.setOnClickListener(v -> {
+            final android.widget.EditText input = new android.widget.EditText(this);
+            input.setHint("you@gmail.com");
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                    | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            input.setText(prefs.getString("google_signin_email", ""));
+            int pad = (int) (20 * getResources().getDisplayMetrics().density);
+            android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+            box.setPadding(pad, pad / 2, pad, 0);
+            box.addView(input);
+            new AlertDialog.Builder(this)
+                    .setTitle("Google account email")
+                    .setMessage("Google's own page opens next. Type your password there; this app never sees it.")
+                    .setView(box)
+                    .setPositiveButton("Continue", (d, w) -> {
+                        String email = input.getText().toString().trim();
+                        prefs.edit().putString("google_signin_email", email).apply();
+                        Intent i = new Intent(this, GoogleSignInActivity.class);
+                        i.putExtra(GoogleSignInActivity.EXTRA_EMAIL, email);
+                        startActivity(i);
+                        setupGoogleSignInRow();
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .show();
         });
     }
 

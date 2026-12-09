@@ -55,10 +55,6 @@ on:
         description: "'true' or 'false' - open the site in real Chrome instead of the built-in browser (needed for YouTube playback)"
         required: false
         default: 'false'
-      gecko_mode:
-        description: "Blank = video-only (default): normal built-in browser, and only YouTube videos open in a Firefox-engine (GeckoView) player. 'true' = whole site inside GeckoView. 'false' = no Gecko (smaller APK). Adds ~50-80 MB unless 'false'."
-        required: false
-        default: ''
       crash_report_url:
         description: 'Optional URL to POST crash reports to (leave blank to disable)'
         required: false
@@ -125,7 +121,6 @@ jobs:
           FILECAMERA_ENABLED: ${{ inputs.filecamera_enabled }}
           KIOSK_ENABLED: ${{ inputs.kiosk_enabled }}
           CHROME_MODE: ${{ inputs.chrome_mode }}
-          GECKO_MODE: ${{ inputs.gecko_mode }}
           NAV_ITEMS_B64: ${{ inputs.nav_items_b64 }}
           CRASH_REPORT_URL: ${{ inputs.crash_report_url }}
           PRIVACY_POLICY_URL: ${{ inputs.privacy_policy_url }}

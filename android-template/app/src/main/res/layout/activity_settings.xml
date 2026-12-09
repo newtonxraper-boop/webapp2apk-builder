@@ -372,6 +372,54 @@
                 android:layout_height="1dp"
                 android:background="#E4E4E4" />
 
+            <!-- YouTube / Google sign-in -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingTop="16dp"
+                android:paddingBottom="8dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="YouTube sign-in"
+                    android:textSize="16sp"
+                    android:textStyle="bold"
+                    android:textColor="#1A1A1A" />
+
+                <TextView
+                    android:id="@+id/googleSignInSubtext"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="Sign in to Google once so YouTube videos play without \u201CSign in to confirm you\u2019re not a bot\u201D"
+                    android:textSize="12.5sp"
+                    android:textColor="#6B6B6B" />
+
+                <TextView
+                    android:id="@+id/googleSignInButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:paddingStart="20dp"
+                    android:paddingEnd="20dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="10dp"
+                    android:background="@drawable/sync_action_button_bg"
+                    android:text="Add email &amp; sign in"
+                    android:textColor="#04150A"
+                    android:textStyle="bold"
+                    android:textSize="13.5sp"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#E4E4E4" />
+
             <!-- Battery optimization exemption -->
             <LinearLayout
                 android:layout_width="match_parent"

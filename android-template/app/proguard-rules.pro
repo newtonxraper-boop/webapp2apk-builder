@@ -16,17 +16,3 @@
 -keep class org.json.** { *; }
 
 -dontwarn org.jetbrains.annotations.**
-
-# Gecko mode (GeckoView ships its own consumer rules; these are belt-and-braces).
--keep class org.mozilla.geckoview.** { *; }
--keep class org.mozilla.gecko.** { *; }
--dontwarn org.mozilla.**
-
-# GeckoView's dependencies reference desktop-Java classes that do not exist on Android (R8 "Missing class" errors).
--dontwarn java.beans.**
--dontwarn org.yaml.snakeyaml.**
--dontwarn javax.annotation.**
-
--dontwarn java.beans.**
--dontwarn org.yaml.snakeyaml.**
--dontwarn javax.annotation.**
