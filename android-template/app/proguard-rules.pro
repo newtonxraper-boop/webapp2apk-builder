@@ -26,3 +26,7 @@
 -dontwarn java.beans.**
 -dontwarn org.yaml.snakeyaml.**
 -dontwarn javax.annotation.**
+
+-dontwarn java.beans.**
+-dontwarn org.yaml.snakeyaml.**
+-dontwarn javax.annotation.**
