@@ -61,6 +61,9 @@ public class GoogleSignInActivity extends AppCompatActivity {
             String ua = s.getUserAgentString();
             if (ua != null) s.setUserAgentString(ua.replace("; wv)", ")").replace(" Version/4.0", ""));
         } catch (Throwable ignored) { }
+        // Google also reads the "Sec-CH-UA" client hints, which name this browser "Android WebView".
+        // Report Chrome there too (same as the app's main page does).
+        applyChromeClientHints(s);
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
                 WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, java.util.Collections.<String>emptySet());
@@ -93,6 +96,35 @@ public class GoogleSignInActivity extends AppCompatActivity {
                 + "&continue=" + Uri.encode("https://www.youtube.com/")
                 + (hint.isEmpty() ? "" : "&Email=" + hint + "&login_hint=" + hint);
         web.loadUrl(url);
+    }
+
+    private void applyChromeClientHints(WebSettings settings) {
+        try {
+            if (!WebViewFeature.isFeatureSupported("USER_AGENT_METADATA")) return;
+            String full = "124.0.0.0";
+            java.util.regex.Matcher m = java.util.regex.Pattern
+                    .compile("Chrome/(\\d+(?:\\.\\d+){3})").matcher(String.valueOf(settings.getUserAgentString()));
+            if (m.find()) full = m.group(1);
+            String major = full.substring(0, full.indexOf('.'));
+            Class<?> uamC = Class.forName("androidx.webkit.UserAgentMetadata");
+            Class<?> uamB = Class.forName("androidx.webkit.UserAgentMetadata$Builder");
+            Class<?> bvB = Class.forName("androidx.webkit.UserAgentMetadata$BrandVersion$Builder");
+            Object current = WebSettingsCompat.class.getMethod("getUserAgentMetadata", WebSettings.class).invoke(null, settings);
+            java.util.List<Object> brands = new java.util.ArrayList<>();
+            String[][] defs = { {"Chromium", major, full}, {"Google Chrome", major, full}, {"Not-A.Brand", "99", "99.0.0.0"} };
+            for (String[] d : defs) {
+                Object b = bvB.getConstructor().newInstance();
+                bvB.getMethod("setBrand", String.class).invoke(b, d[0]);
+                bvB.getMethod("setMajorVersion", String.class).invoke(b, d[1]);
+                bvB.getMethod("setFullVersion", String.class).invoke(b, d[2]);
+                brands.add(bvB.getMethod("build").invoke(b));
+            }
+            Object builder = uamB.getConstructor(uamC).newInstance(current);
+            uamB.getMethod("setBrandVersionList", java.util.List.class).invoke(builder, brands);
+            uamB.getMethod("setFullVersion", String.class).invoke(builder, full);
+            Object meta = uamB.getMethod("build").invoke(builder);
+            WebSettingsCompat.class.getMethod("setUserAgentMetadata", WebSettings.class, uamC).invoke(null, settings, meta);
+        } catch (Throwable ignored) { /* older WebView: keep default hints */ }
     }
 
     private void finishWithFlush(boolean signedIn) {
