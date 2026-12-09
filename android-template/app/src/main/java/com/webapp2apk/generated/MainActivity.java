@@ -252,6 +252,7 @@ public class MainActivity extends AppCompatActivity {
         // itself (a Trusted Web Activity - see ChromeHostActivity), and this screen closes.
         boolean chromeMode = config.optBoolean("chrome_mode", false);
         boolean geckoMode = config.optBoolean("gecko_mode", false);
+        boolean geckoAuto = config.optBoolean("gecko_auto", false);
         try {
             Uri hu0 = Uri.parse(homeUrl);
             String frag0 = hu0.getFragment();
@@ -262,8 +263,20 @@ public class MainActivity extends AppCompatActivity {
             } else if ("gecko".equalsIgnoreCase(frag0)) {
                 geckoMode = true;
                 homeUrl = hu0.buildUpon().fragment(null).build().toString();
+            } else if ("auto".equalsIgnoreCase(frag0)) {
+                geckoAuto = true;
+                homeUrl = hu0.buildUpon().fragment(null).build().toString();
             }
         } catch (Exception ignored) { }
+        // "Auto mode": the whole site runs where videos can play in the page itself. If Chrome is installed
+        // the site runs in Chrome (it uses the Google login already saved in Chrome); otherwise it runs in
+        // Gecko, which offers a one-time Google sign-in and keeps it.
+        if (geckoAuto) {
+            boolean chromeInstalled = false;
+            try { getPackageManager().getPackageInfo("com.android.chrome", 0); chromeInstalled = true; }
+            catch (Throwable ignored) { }
+            if (chromeInstalled) chromeMode = true; else geckoMode = true;
+        }
         // "Gecko mode": Firefox's engine (GeckoView) inside the app. The activity only exists in builds
         // made with gecko_mode=true, so it is looked up by name; if it is missing the app carries on
         // with Chrome mode (if on) or the normal built-in browser.

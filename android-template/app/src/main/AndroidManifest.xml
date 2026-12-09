@@ -7,6 +7,7 @@
          silently returns nothing on API 30+ and every external link would
          fall back to a plain browser Intent. -->
     <queries>
+        <package android:name="com.android.chrome" />
         <intent>
             <action android:name="android.support.customtabs.action.CustomTabsService" />
         </intent>

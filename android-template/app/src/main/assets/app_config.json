@@ -13,6 +13,7 @@
   "background_enabled": {{BACKGROUND_ENABLED}},
   "chrome_mode": {{CHROME_MODE}},
   "gecko_mode": {{GECKO_MODE}},
-  "gecko_video": {{GECKO_VIDEO}}
+  "gecko_video": {{GECKO_VIDEO}},
+  "gecko_auto": {{GECKO_AUTO}}
 }
 
