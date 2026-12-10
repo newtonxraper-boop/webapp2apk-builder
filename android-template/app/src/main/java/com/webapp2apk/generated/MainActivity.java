@@ -254,7 +254,7 @@ public class MainActivity extends AppCompatActivity {
                 homeUrl = hu0.buildUpon().fragment(null).build().toString();
             }
         } catch (Exception ignored) { }
-        if (chromeMode) {
+        if (chromeMode && !isPlayHandoff(getIntent())) {   // a <package>://play link (from the Chrome screen) must open the WebView
             String target = homeUrl;
             String dl = resolveDeepLinkUrl(getIntent());
             if (dl != null) target = dl;
@@ -330,6 +330,17 @@ public class MainActivity extends AppCompatActivity {
      * this simply returns null so the normal home/shortcut URL logic
      * applies unchanged.
      */
+    /**
+     * <package-name>://play?url=https://<our site>/... : the site (running in Chrome mode) hands a song over to the app's own
+     * WebView, because only the WebView can keep music playing when the app is left (see MediaBridge / BACKGROUND_AUDIO.md).
+     */
+    private boolean isPlayHandoff(Intent intent) {
+        try {
+            Uri d = intent != null ? intent.getData() : null;
+            return d != null && getPackageName().equalsIgnoreCase(d.getScheme()) && "play".equalsIgnoreCase(d.getHost());
+        } catch (Exception e) { return false; }
+    }
+
     private String resolveDeepLinkUrl(Intent intent) {
         if (intent == null || intent.getData() == null) return null;
         Uri data = intent.getData();
@@ -337,7 +348,8 @@ public class MainActivity extends AppCompatActivity {
             Uri homeUri = Uri.parse(homeUrl);
             // "Sign in with Google" hand-back: <package-name>://auth?url=https://<our site>/...
             // Only an address on this app's own site is ever opened (never an address from another site).
-            if (getPackageName().equalsIgnoreCase(data.getScheme()) && "auth".equalsIgnoreCase(data.getHost())) {
+            if (getPackageName().equalsIgnoreCase(data.getScheme())
+                    && ("auth".equalsIgnoreCase(data.getHost()) || "play".equalsIgnoreCase(data.getHost()))) {
                 String target = data.getQueryParameter("url");
                 if (target == null) return null;
                 Uri t = Uri.parse(target);

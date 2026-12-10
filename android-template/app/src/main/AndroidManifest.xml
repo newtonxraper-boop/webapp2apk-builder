@@ -127,6 +127,10 @@
                 <data
                     android:scheme="${applicationId}"
                     android:host="auth" />
+                <!-- <package>://play?url=...: the site hands a song from Chrome mode over to the WebView (background music). -->
+                <data
+                    android:scheme="${applicationId}"
+                    android:host="play" />
             </intent-filter>
         </activity>
 

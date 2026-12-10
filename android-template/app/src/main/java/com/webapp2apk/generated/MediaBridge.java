@@ -120,4 +120,22 @@ final class MediaBridge {
     /** True while a song session is alive (used by the visibility script that runs inside YouTube frames). */
     @JavascriptInterface
     public boolean isActive() { return sessionActive; }
+
+    /**
+     * Fallback for sites whose player refuses to run inside a WebView: opens this app's own site in Chrome mode (Trusted Web
+     * Activity). Only an https address on the app's own host is accepted.
+     */
+    @JavascriptInterface
+    public void openInChrome(String url) {
+        try {
+            android.net.Uri t = android.net.Uri.parse(url);
+            android.net.Uri home = android.net.Uri.parse(App.appConfig.optString("app_url", ""));
+            if (t.getScheme() == null || !"https".equalsIgnoreCase(t.getScheme())) return;
+            if (home.getHost() == null || !home.getHost().equalsIgnoreCase(t.getHost())) return;
+            android.content.Intent i = new android.content.Intent(appContext, ChromeHostActivity.class);
+            i.putExtra(ChromeHostActivity.EXTRA_URL, t.toString());
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            appContext.startActivity(i);
+        } catch (Exception ignored) { }
+    }
 }
