@@ -19,13 +19,15 @@ public class KeepAliveWebView extends WebView {
 
     @Override
     protected void onWindowVisibilityChanged(int visibility) {
-        if (visibility != View.GONE && music()) visibility = View.VISIBLE;
+        // When the app leaves the screen Android reports the window as GONE (not just INVISIBLE). While music plays, every one of
+        // those reports is turned into VISIBLE, otherwise Chromium hides the page and the YouTube player pauses itself.
+        if (music()) visibility = View.VISIBLE;
         super.onWindowVisibilityChanged(visibility);
     }
 
     @Override
     protected void onVisibilityChanged(View changedView, int visibility) {
-        if (visibility != View.GONE && music()) visibility = View.VISIBLE;
+        if (music()) visibility = View.VISIBLE;
         super.onVisibilityChanged(changedView, visibility);
     }
 

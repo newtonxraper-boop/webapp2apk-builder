@@ -60,3 +60,8 @@ music) exists. The website now moves the song into the app's own WebView as soon
 4. If YouTube does not start in the WebView within 15 s, a bar offers "Open in Chrome view" (`AndroidMedia.openInChrome`), and
    the Chrome page stops auto-switching for 12 hours.
 Build the APK again (Remake) for the app part; upload the website files for the page part.
+
+## Update 4: fix - the WebView was still being hidden when the app was left
+`KeepAliveWebView` let the "GONE" window-visibility report through (Android sends GONE, not INVISIBLE, when the app leaves the
+screen). So Chromium still hid the page and YouTube paused itself (the Background check showed "left the page" and YouTube
+state 2). While a song session is active every visibility report is now turned into VISIBLE.
