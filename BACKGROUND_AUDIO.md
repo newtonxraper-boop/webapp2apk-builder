@@ -1,0 +1,36 @@
+# Background audio (music keeps playing when the app is left)
+
+## Why it stopped before
+When you left the app, `MainActivity.onPause()` called `webView.onPause()` (and `pauseTimers()`).
+That freezes the page, so the music stopped. The old "Stay active" service (`KeepAliveService`) only keeps the
+process alive; it does not tell Android that music is playing.
+
+## What was added
+| File | What it does |
+|---|---|
+| `MediaBridge.java` | `window.AndroidMedia` for the page: `setMeta`, `setPlaying`, `setPosition`, `clear` |
+| `MediaPlaybackService.java` | Foreground service (`mediaPlayback`) + music notification + lock-screen controls + audio focus |
+| `MainActivity.java` | Registers the bridge; does NOT pause the WebView while a song session is active; cleans up on destroy |
+| `AndroidManifest.xml` | `FOREGROUND_SERVICE_MEDIA_PLAYBACK` permission + the service |
+
+Notification buttons call back into the page as `window.__tbNative('play'|'pause'|'next'|'prev'|'seek', seconds)`
+(implemented in Tunebox `bg.js`). In a normal browser nothing changes.
+
+## Use it from any web player
+```js
+AndroidMedia.setMeta(title, artist, coverUrl, durationSeconds);
+AndroidMedia.setPlaying(true);            // song started
+AndroidMedia.setPosition(duration, pos);  // optional, every few seconds
+AndroidMedia.setPlaying(false);           // paused
+window.__tbNative = (action, value) => { /* play, pause, next, prev, seek */ };
+```
+
+## Test checklist (not yet run on a device)
+1. Build the APK, install, open Tunebox, play a song.
+2. Press Home: the song should keep playing and a music notification should appear.
+3. Lock the screen: still playing; lock-screen controls work.
+4. Pause from the notification, then Play again.
+5. Swipe the app away from recents: music and notification stop.
+6. Android 13+: allow notifications when asked.
+7. Tecno / Infinix / itel / Xiaomi phones: set the app to "No restrictions" / "Autostart" in battery settings,
+   otherwise the phone may still kill it.

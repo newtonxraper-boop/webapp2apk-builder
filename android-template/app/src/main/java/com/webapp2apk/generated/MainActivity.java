@@ -360,10 +360,15 @@ public class MainActivity extends AppCompatActivity {
         super.onPause();
         activeInstance = null;
         disableNfcForegroundDispatch();
-        webView.onPause();
+        // While a song session is alive the WebView must keep running, or the
+        // music stops the moment the app leaves the screen (see MediaBridge).
+        boolean musicActive = MediaBridge.isSessionActive();
+        if (!musicActive) {
+            webView.onPause();
+        }
         // With background mode on, the page's own scripts (message polling,
         // timers, notifications) keep running while the app is not on screen.
-        if (!KeepAliveService.isEnabled(this)) {
+        if (!musicActive && !KeepAliveService.isEnabled(this)) {
             webView.pauseTimers();
         }
         CookieManager.getInstance().flush();
@@ -380,6 +385,7 @@ public class MainActivity extends AppCompatActivity {
         maybeShowLockScreen();
         webView.onResume();
         webView.resumeTimers();
+        MediaBridge.onAppVisible(this);
         KeepAliveService.start(this);
         refreshUpdateBanner();
         // Android 13+ needs the person's OK before ANY notification (push,
@@ -407,6 +413,7 @@ public class MainActivity extends AppCompatActivity {
         super.onDestroy();
         if (chromeModeExit) return;   // Chrome mode: this screen only handed the site over to Chrome
         if (activeInstance == this) activeInstance = null;
+        MediaBridge.shutdown(this);
         stopWebViewWatchdog();
         cancelQueueRetry();
         if (networkCallback != null && connectivityCallbackRegistered) {
@@ -738,6 +745,9 @@ public class MainActivity extends AppCompatActivity {
         webView.addJavascriptInterface(new LocalNotifyBridge(this), "AndroidNotify");
         // One-shot location + geofencing.
         webView.addJavascriptInterface(new LocationBridge(this), "AndroidLocation");
+        // Background music: lets a web player keep playing with the app in the
+        // background / screen locked, with a notification + lock-screen controls.
+        webView.addJavascriptInterface(new MediaBridge(this, webView), "AndroidMedia");
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);

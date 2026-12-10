@@ -29,6 +29,8 @@
          brings it back after a restart or after an update was installed. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Background music (MediaPlaybackService): keeps a web player playing with the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- NFC tap bridge (window.AndroidNfc). NFC is a normal-protection-level
@@ -189,6 +191,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keeps the web app running so messages, reminders and sync still work when it is not on screen" />
         </service>
+
+        <!-- Background music: media notification + lock-screen controls (window.AndroidMedia). -->
+        <service
+            android:name="com.webapp2apk.generated.MediaPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Result of a self-update install (PackageInstaller). -->
         <receiver
