@@ -116,4 +116,8 @@ final class MediaBridge {
 
     @JavascriptInterface
     public boolean isAvailable() { return true; }
+
+    /** True while a song session is alive (used by the visibility script that runs inside YouTube frames). */
+    @JavascriptInterface
+    public boolean isActive() { return sessionActive; }
 }

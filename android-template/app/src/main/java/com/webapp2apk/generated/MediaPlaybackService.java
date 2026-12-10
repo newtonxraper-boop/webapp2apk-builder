@@ -70,14 +70,15 @@ public class MediaPlaybackService extends Service {
     private String title = "", artist = "", artUrl = "";
     private long durationMs = 0, positionMs = 0, positionAt = 0;
     private Bitmap art;
+    private android.os.PowerManager.WakeLock wakeLock;
+    private android.net.wifi.WifiManager.WifiLock wifiLock;
 
     private final Runnable pausedTimeout = () -> endSession(true);
 
-    private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
-        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            MediaBridge.dispatch("pause", 0);   // phone call, another music app, ...
-        }
-    };
+    // The WebView (Chromium) already requests/handles audio focus for the song it plays, and pauses it itself on a phone call.
+    // Requesting focus here too made the two fight: the page's own audio took focus from this service, the service saw a "loss"
+    // and told the page to pause, so the song stopped by itself. So this service no longer takes part in audio focus.
+    private final AudioManager.OnAudioFocusChangeListener focusListener = change -> { };
 
     /* ------------------------------------------------------------ static API */
 
@@ -180,6 +181,7 @@ public class MediaPlaybackService extends Service {
     @Override
     public void onDestroy() {
         main.removeCallbacks(pausedTimeout);
+        holdLocks(false);
         abandonFocus();
         try { session.setActive(false); session.release(); } catch (Exception ignored) { }
         playing = false;
@@ -192,8 +194,33 @@ public class MediaPlaybackService extends Service {
 
     /* ------------------------------------------------------------ state */
 
+    /** Keeps the CPU and Wi-Fi awake while a song plays, so streaming continues with the screen off. */
+    private void holdLocks(boolean on) {
+        try {
+            if (on) {
+                if (wakeLock == null) {
+                    android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+                    if (pm != null) { wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "tunebox:music"); wakeLock.setReferenceCounted(false); }
+                }
+                if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire(6 * 60 * 60 * 1000L);
+                if (wifiLock == null) {
+                    android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                    if (wm != null) {
+                        int mode = Build.VERSION.SDK_INT >= 29 ? android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY : android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                        wifiLock = wm.createWifiLock(mode, "tunebox:music"); wifiLock.setReferenceCounted(false);
+                    }
+                }
+                if (wifiLock != null && !wifiLock.isHeld()) wifiLock.acquire();
+            } else {
+                if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+                if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+            }
+        } catch (Exception ignored) { }
+    }
+
     private void setPlaying(boolean on) {
         playing = on;
+        holdLocks(on);
         main.removeCallbacks(pausedTimeout);
         if (on) {
             requestFocus();
@@ -243,6 +270,7 @@ public class MediaPlaybackService extends Service {
     private void endSession(boolean notifyPage) {
         MediaBridge.markInactive();
         playing = false;
+        holdLocks(false);
         main.removeCallbacks(pausedTimeout);
         if (notifyPage) MediaBridge.dispatch("pause", 0);
         abandonFocus();
@@ -254,6 +282,7 @@ public class MediaPlaybackService extends Service {
     /* ------------------------------------------------------------ audio focus */
 
     private void requestFocus() {
+        if (true) return;   // see focusListener: the WebView handles audio focus
         if (hasFocus || audioManager == null) return;
         try {
             int r;

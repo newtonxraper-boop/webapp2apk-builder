@@ -34,3 +34,14 @@ window.__tbNative = (action, value) => { /* play, pause, next, prev, seek */ };
 6. Android 13+: allow notifications when asked.
 7. Tecno / Infinix / itel / Xiaomi phones: set the app to "No restrictions" / "Autostart" in battery settings,
    otherwise the phone may still kill it.
+
+## Update 2: keep the song playing with the screen off ("still open")
+- `KeepAliveWebView.java` (used in `activity_main.xml`): while a song session is active the WebView is never told it is hidden
+  (window/view visibility and screen state), so the page and the player behave as if the app were still open.
+- `KeepAliveWebView.installFrameScript()` (called from `MainActivity`): inside YouTube frames `document.hidden` stays false and
+  `visibilitychange` is not delivered while a song plays (uses `AndroidMedia.isActive()`).
+- `MediaPlaybackService`: no audio-focus requests any more (the WebView handles focus; the two used to fight and pause the song);
+  holds a partial wake lock + Wi-Fi lock while playing so streaming continues with the screen off.
+- Manifest: `WAKE_LOCK`, `ACCESS_WIFI_STATE`.
+- Website: `appvisible.js` does the same for the Tunebox pages (only inside the app); `tbHidden()` gives the true state.
+- Trade-off: while a song plays with the screen off the page keeps running, so battery use is a bit higher.

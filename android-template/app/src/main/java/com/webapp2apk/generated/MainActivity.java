@@ -748,6 +748,7 @@ public class MainActivity extends AppCompatActivity {
         // Background music: lets a web player keep playing with the app in the
         // background / screen locked, with a notification + lock-screen controls.
         webView.addJavascriptInterface(new MediaBridge(this, webView), "AndroidMedia");
+        KeepAliveWebView.installFrameScript(webView);   // YouTube frames: stay "visible" while a song plays
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
