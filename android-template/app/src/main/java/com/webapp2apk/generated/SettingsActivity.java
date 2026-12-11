@@ -47,6 +47,7 @@ public class SettingsActivity extends AppCompatActivity {
         setupKioskModeRow();
         setupNotificationsRow();
         setupSyncRow();
+        setupPagesRow();
         setupClearCacheRow();
         setupUpdateRows();
         setupGoogleSignInRow();
@@ -61,6 +62,7 @@ public class SettingsActivity extends AppCompatActivity {
         // Reflect a queue that may have drained (or grown) while this screen
         // was in the background, without needing a manual refresh.
         refreshSyncStatus();
+        refreshPagesStatus();
         // Also reflect a battery-exemption grant made while the person was
         // over in system Settings, in case they backed out to here after.
         refreshBatteryOptimizationStatus();
@@ -274,6 +276,74 @@ public class SettingsActivity extends AppCompatActivity {
         if (pending > 0 && why != null) statusText.setText(statusText.getText() + "\nLast problem: " + why);
     }
 
+    // ---- Saved pages ("Update pages") ----
+
+    private final android.os.Handler pagesHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pagesTicker = new Runnable() {
+        @Override public void run() {
+            refreshPagesStatus();
+            if (PageSync.isRunning()) pagesHandler.postDelayed(this, 500);
+        }
+    };
+
+    private void setupPagesRow() {
+        SharedPreferences prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        Switch instant = findViewById(R.id.instantPagesSwitch);
+        instant.setChecked(prefs.getBoolean(PageSync.K_INSTANT, true));
+        instant.setOnCheckedChangeListener((b, checked) ->
+                prefs.edit().putBoolean(PageSync.K_INSTANT, checked).apply());
+
+        TextView button = findViewById(R.id.updatePagesButton);
+        button.setOnClickListener(v -> {
+            if (PageSync.isRunning()) {
+                Toast.makeText(this, "Already updating pages", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            PageSync.start(getApplicationContext(), App.appConfig.optString("app_url", getString(R.string.app_url)).replace("#chrome", ""), true, new PageSync.Listener() {
+                @Override public void onProgress(int done, int total) {}
+                @Override public void onFinished(int pagesSaved) {
+                    runOnUiThread(() -> {
+                        refreshPagesStatus();
+                        Toast.makeText(SettingsActivity.this,
+                                pagesSaved > 0 ? "Pages updated (" + pagesSaved + " saved)"
+                                        : "Could not update pages - check your connection",
+                                Toast.LENGTH_LONG).show();
+                    });
+                }
+            });
+            pagesHandler.post(pagesTicker);
+        });
+        refreshPagesStatus();
+        if (PageSync.isRunning()) pagesHandler.post(pagesTicker);
+    }
+
+    private void refreshPagesStatus() {
+        TextView status = findViewById(R.id.pagesStatusText);
+        TextView button = findViewById(R.id.updatePagesButton);
+        if (status == null) return;
+        if (PageSync.isRunning()) {
+            status.setText("Updating... " + PageSync.progressDone() + " of " + Math.max(PageSync.progressTotal(), PageSync.progressDone()) + " pages");
+            button.setAlpha(0.5f);
+            return;
+        }
+        button.setAlpha(1f);
+        long last = PageSync.lastSync(this);
+        int count = PageSync.savedCount(this);
+        if (last <= 0) {
+            status.setText("No pages saved yet - tap Update pages while online");
+        } else {
+            CharSequence ago = android.text.format.DateUtils.getRelativeTimeSpanString(
+                    last, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS);
+            status.setText(count + " pages saved - updated " + ago);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        pagesHandler.removeCallbacks(pagesTicker);
+        super.onDestroy();
+    }
+
     private void setupClearCacheRow() {
         TextView clearCacheButton = findViewById(R.id.settingsClearCacheButton);
         clearCacheButton.setOnClickListener(v -> {
@@ -290,6 +360,10 @@ public class SettingsActivity extends AppCompatActivity {
                     f.delete();
                 }
             }
+            new File(getFilesDir(), "pages_index.txt").delete();
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                    .remove(PageSync.K_LAST_SYNC).remove(PageSync.K_PAGE_COUNT).apply();
+            refreshPagesStatus();
             Toast.makeText(this, "Offline cache cleared", Toast.LENGTH_SHORT).show();
         });
     }

@@ -205,7 +205,7 @@ public class MainActivity extends AppCompatActivity {
     private static final long UPDATE_CHECK_MIN_INTERVAL_MS = 60 * 60 * 1000;
 
     private float cachedDensity = 0f;
-    private static final int MAX_CACHE_FILE_COUNT = 500;
+    private static final int MAX_CACHE_FILE_COUNT = 1600; // ~800 saved pages (body + meta each)
     private java.util.concurrent.ExecutorService prefetchExecutor;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -760,6 +760,9 @@ public class MainActivity extends AppCompatActivity {
         // Background music: lets a web player keep playing with the app in the
         // background / screen locked, with a notification + lock-screen controls.
         webView.addJavascriptInterface(new MediaBridge(this, webView), "AndroidMedia");
+        // Empty app-data folder the website can fill with its own pics, videos,
+        // files (see StorageBridge / APP_STORAGE.md). window.AndroidStorage.
+        webView.addJavascriptInterface(new StorageBridge(this, webView, homeUrl), "AndroidStorage");
         KeepAliveWebView.installFrameScript(webView);   // YouTube frames: stay "visible" while a song plays
 
         CookieManager cookieManager = CookieManager.getInstance();
@@ -772,6 +775,10 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                // Files the site saved in its app-data folder: https://<site>/__appdata__/...
+                WebResourceResponse stored = StorageBridge.serve(MainActivity.this,
+                        Uri.parse(homeUrl).getHost(), request.getUrl(), request.getRequestHeaders());
+                if (stored != null) return stored;
                 if (!request.isForMainFrame()) return handleSubresource(request);
                 return maybeServeFromOfflineCache(request);
             }
@@ -935,6 +942,30 @@ public class MainActivity extends AppCompatActivity {
                 if (!homePrefetchTriggered && homeUrl.equals(url)) {
                     homePrefetchTriggered = true;
                     prefetchNavTabs();
+                    // Save the whole site on the phone (first launch, then about twice a day on Wi-Fi).
+                    if (isCurrentlyOnline && PageSync.instantEnabled(MainActivity.this)
+                            && System.currentTimeMillis() - PageSync.lastSync(MainActivity.this) > 12L * 60 * 60 * 1000
+                            && shouldDoBackgroundWork()) {
+                        PageSync.start(getApplicationContext(), homeUrl, false, null);
+                    }
+                }
+
+                // Remember every link on this page (including ones the site's JS built)
+                // so the next sync saves those pages too.
+                if (isCurrentlyOnline && url != null && !isSensitiveUrl(Uri.parse(url))) {
+                    view.evaluateJavascript(
+                            "(function(){try{return JSON.stringify(Array.prototype.map.call(document.querySelectorAll('a[href]'),function(a){return a.href}).slice(0,300))}catch(e){return '[]'}})()",
+                            value -> {
+                                try {
+                                    Object v = new org.json.JSONTokener(value).nextValue();
+                                    if (!(v instanceof String)) return;
+                                    org.json.JSONArray arr = new org.json.JSONArray((String) v);
+                                    final List<String> links = new ArrayList<>();
+                                    for (int i = 0; i < arr.length(); i++) links.add(arr.getString(i));
+                                    links.add(url);
+                                    new Thread(() -> PageSync.noteLinks(getApplicationContext(), homeUrl, links)).start();
+                                } catch (Exception ignored) {}
+                            });
                 }
 
                 if (isCurrentlyOnline && url != null) {
@@ -1052,8 +1083,17 @@ public class MainActivity extends AppCompatActivity {
             }
 
             if (currentPageSensitive || assetCache == null) return null;
+            boolean isStatic = AssetCache.looksStatic(url, request.getRequestHeaders());
+            if (isStatic && PageSync.instantEnabled(this)) {
+                // saved on the phone already -> no network wait at all
+                WebResourceResponse local = assetCache.serve(url);
+                if (local != null) {
+                    if (pendingAssets.size() < MAX_PENDING_ASSETS) pendingAssets.put(url, currentPageUrl); // refresh later
+                    return local;
+                }
+            }
             if (pendingAssets.size() >= MAX_PENDING_ASSETS) return null;
-            if (AssetCache.looksStatic(url, request.getRequestHeaders())) {
+            if (isStatic) {
                 pendingAssets.put(url, currentPageUrl);
             }
         } catch (Exception ignored) {
@@ -1210,10 +1250,40 @@ public class MainActivity extends AppCompatActivity {
         // redirects itself) so we can check where it actually landed,
         // instead of trusting WebView's built-in fetch blindly.
         if (request.isForMainFrame()) {
+            // INSTANT PAGES: if this page is already saved on the phone, show it
+            // right now and quietly refresh the saved copy in the background, so
+            // the next tap has the newest version. Only the page's own JS then
+            // fetches the changing data.
+            if (PageSync.instantEnabled(this) && bodyFile.exists() && metaFile.exists()) {
+                WebResourceResponse saved = serveFromCacheFile(bodyFile, metaFile, uri);
+                if (saved != null) {
+                    revalidatePageInBackground(uri, bodyFile, metaFile);
+                    return saved;
+                }
+            }
             return fetchAndCache(uri, bodyFile, metaFile);
         }
 
         return null;
+    }
+
+    private final java.util.Map<String, Long> lastRevalidate = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Re-downloads a saved page (conditional request) without making the person wait. */
+    private void revalidatePageInBackground(final Uri uri, final File bodyFile, final File metaFile) {
+        try {
+            final String key = uri.toString();
+            long now = System.currentTimeMillis();
+            Long last = lastRevalidate.get(key);
+            if (last != null && now - last < 60_000L) return;
+            lastRevalidate.put(key, now);
+            if (prefetchExecutor == null || prefetchExecutor.isShutdown()) {
+                prefetchExecutor = java.util.concurrent.Executors.newFixedThreadPool(2);
+            }
+            prefetchExecutor.submit(() -> {
+                try { fetchAndCache(uri, bodyFile, metaFile); } catch (Exception ignored) {}
+            });
+        } catch (Exception ignored) {}
     }
 
     /**

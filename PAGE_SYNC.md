@@ -1,0 +1,23 @@
+# Instant pages (whole site saved on the phone)
+
+Every generated Android app now saves the site's pages on the phone, so each tap opens instantly like a native app.
+Only the *changing data* (what the page's own JavaScript fetches) goes over the internet.
+
+| File | What it does |
+|---|---|
+| `PageSync.java` (new) | Crawls the site from the home page (+ every page already visited), saves each page's HTML and its CSS/JS/images/fonts |
+| `MainActivity.java` | Opens saved pages/files first (no network wait), refreshes them quietly in the background; starts an automatic sync on first launch and about every 12 h on Wi-Fi |
+| `AssetCache.java` | Files are re-checked every 30 min; `setForceRefresh` re-checks everything |
+| `SettingsActivity.java` + `activity_settings.xml` | **Instant pages** switch, saved-pages status, **Update pages** button (progress shown live) |
+
+## How it behaves
+- Tap a page: saved copy shows at once, the saved copy is refreshed in the background (next tap = newest version).
+- **Settings > Update pages**: re-downloads every page and file that changed on the server.
+- Never saved: login/logout/signin/signup/checkout/payment/cart pages, other websites, anything that isn't HTML.
+- Limits: 400 pages, 5 links deep, 80 MB of files on Wi-Fi (15 MB on mobile data).
+- Turn **Instant pages** off in Settings to go back to "always ask the server first".
+
+## Tips for the website
+- Keep pages as shells; load live data with `fetch()` after the page opens (that is never cached by the app).
+- Don't put one-time tokens (CSRF, user-specific numbers) in the page HTML, because the page HTML is reused. Load those with `fetch()` too.
+- Not compiled or run on a device yet: build the APK, open the app online once, wait for "pages saved" in Settings, then tap around (also in airplane mode).

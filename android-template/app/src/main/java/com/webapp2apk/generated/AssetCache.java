@@ -49,7 +49,7 @@ final class AssetCache {
 
     private static final long MAX_FILE_BYTES = 4L * 1024 * 1024;
     private static final long MAX_CSS_PARSE_BYTES = 1024 * 1024;
-    private static final long REVALIDATE_AFTER_MS = 24L * 60 * 60 * 1000;
+    private static final long REVALIDATE_AFTER_MS = 30L * 60 * 1000;
     private static final int MAX_CSS_DEPTH = 2;
 
     private static final String[] STATIC_EXTENSIONS = {
@@ -64,6 +64,7 @@ final class AssetCache {
     private final long maxBytes;
     private final String homeHost;
     private final CookieSource cookies;
+    private volatile boolean forceRefresh = false;
 
     AssetCache(File dir, long maxBytes, String homeHost, CookieSource cookies) {
         this.dir = dir;
@@ -72,6 +73,9 @@ final class AssetCache {
         this.cookies = cookies;
         if (!dir.exists()) dir.mkdirs();
     }
+
+    /** True = re-check every file with the server now, even if it was refreshed recently ("Update pages"). */
+    void setForceRefresh(boolean force) { this.forceRefresh = force; }
 
     // ------------------------------------------------------------------
     // what is worth keeping
@@ -207,7 +211,7 @@ final class AssetCache {
         File m = meta(url);
 
         boolean have = b.isFile() && m.isFile();
-        if (have && System.currentTimeMillis() - b.lastModified() < REVALIDATE_AFTER_MS) {
+        if (have && !forceRefresh && System.currentTimeMillis() - b.lastModified() < REVALIDATE_AFTER_MS) {
             if (depth < MAX_CSS_DEPTH && isCss(m)) followCss(b, url, budget, depth);
             return;
         }
