@@ -46,3 +46,10 @@ page, in full, into `appdata/pages/` on a background thread. A site without `fil
 The Settings button now runs `PageKeeper.fetchAllNow`: it downloads every page listed in the site's `files.php` right away
 (no waiting, no throttle), shows "Fetching pages... n of total", writes each page into `appdata/pages/`, then runs the normal
 `PageSync` crawl to save stylesheets, scripts, images and any other linked pages.
+
+## One saved file = shell + the page's complete code (fixes "no saved copy yet" offline)
+With `page_shell.php` on the server, a plain GET returns the loader shell with the REAL page embedded in it
+(`<script type="text/plain" id="kn-embedded">base64</script>`). So whatever the app saves for that address (its own page cache,
+the PageSync crawl, or `PageKeeper`) already holds the page's full code. `PageKeeper` also writes
+`appdata/pages/<name>.snap.html` (the whole file) and `<name>.html` (the decoded page); when the phone is offline,
+`MainActivity` serves the newest of the app cache or the snapshot, so a page opens offline even if the app never cached it.

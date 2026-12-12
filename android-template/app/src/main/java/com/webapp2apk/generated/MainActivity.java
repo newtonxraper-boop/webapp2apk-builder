@@ -305,6 +305,7 @@ public class MainActivity extends AppCompatActivity {
         UpdateWorker.scheduleIfNeeded(getApplicationContext());
         KeepAliveService.start(this);
 
+        try { getSharedPreferences("pagekeeper", MODE_PRIVATE).edit().putString("ua", webView.getSettings().getUserAgentString()).apply(); } catch (Exception ignored) { }
         webView.loadUrl(startUrl);
 
         // The moment the app opens: write every page listed in the site's files.php into the app folder.
@@ -1249,7 +1250,21 @@ public class MainActivity extends AppCompatActivity {
         File metaFile = new File(offlineCacheDir, cacheKey + ".meta");
 
         if (!isCurrentlyOnline) {
-            return serveFromCacheFile(bodyFile, metaFile, uri);
+            // Prefer the snapshot written by PageKeeper (shell + the page's full code) when it is newer than the
+            // app's own cached copy, or when the app has no cached copy of this page at all.
+            if (request.isForMainFrame() && uri.getQuery() == null) {
+                File snap = PageKeeper.snapshotFor(this, uri);
+                if (snap != null && (!bodyFile.exists() || snap.lastModified() > bodyFile.lastModified())) {
+                    WebResourceResponse r = serveSnapshot(snap);
+                    if (r != null) return r;
+                }
+            }
+            WebResourceResponse cached = serveFromCacheFile(bodyFile, metaFile, uri);
+            if (cached == null && request.isForMainFrame() && uri.getQuery() == null) {
+                File snap = PageKeeper.snapshotFor(this, uri);
+                if (snap != null) return serveSnapshot(snap);
+            }
+            return cached;
         }
 
         // The OS can report a validated network even when a carrier is
@@ -1276,6 +1291,17 @@ public class MainActivity extends AppCompatActivity {
         }
 
         return null;
+    }
+
+    /** Serves a snapshot file written by PageKeeper as the page. */
+    private WebResourceResponse serveSnapshot(File snap) {
+        try {
+            java.util.Map<String, String> headers = new java.util.HashMap<>();
+            headers.put("Cache-Control", "no-store");
+            return new WebResourceResponse("text/html", "UTF-8", 200, "OK", headers, new java.io.FileInputStream(snap));
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private final java.util.Map<String, Long> lastRevalidate = new java.util.concurrent.ConcurrentHashMap<>();

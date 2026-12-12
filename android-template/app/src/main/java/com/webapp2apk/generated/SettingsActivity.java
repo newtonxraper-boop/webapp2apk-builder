@@ -301,7 +301,7 @@ public class SettingsActivity extends AppCompatActivity {
             }
             final String home = App.appConfig.optString("app_url", getString(R.string.app_url)).replace("#chrome", "");
             // 1) fetch every page listed in the site's files.php and write it into the app folder
-            PageKeeper.fetchAllNow(getApplicationContext(), home, System.getProperty("http.agent"), null, new PageKeeper.Listener() {
+            PageKeeper.fetchAllNow(getApplicationContext(), home, getSharedPreferences("pagekeeper", MODE_PRIVATE).getString("ua", System.getProperty("http.agent")), null, new PageKeeper.Listener() {
                 @Override public void onProgress(int done, int total) {
                     runOnUiThread(() -> refreshPagesStatus());
                 }

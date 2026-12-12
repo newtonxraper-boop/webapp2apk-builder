@@ -194,12 +194,28 @@ final class PageKeeper {
         });
     }
 
+    /** Write a whole file in one go (temp file + rename) so a half-written page can never be read. */
+    private static void writeAtomic(File target, byte[] bytes) throws Exception {
+        File dir = target.getParentFile();
+        if (dir != null && !dir.exists()) dir.mkdirs();
+        File tmp = new File(dir, target.getName() + ".tmp");
+        try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(bytes); out.getFD().sync(); }
+        if (target.exists()) target.delete();
+        tmp.renameTo(target);
+    }
+
+    /** Offline: the saved snapshot (shell + page code) for this address, or null. */
+    static File snapshotFor(Context ctx, Uri uri) {
+        String path = uri.getPath() == null || uri.getPath().isEmpty() ? "/" : uri.getPath();
+        File f = new File(StorageBridge.rootDir(ctx), keyFor(path).replace(".html", ".snap.html"));
+        return f.isFile() && f.length() > 200 ? f : null;
+    }
+
     private static boolean save(Context app, String pageUrl, String path, String ua, AssetCache assets) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(pageUrl).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
         c.setRequestMethod("GET");
-        c.setRequestProperty("X-Page-Data", "1");                      // ask for the real page, not a shell
         c.setRequestProperty("Accept", "text/html,application/xhtml+xml");
         if (ua != null) c.setRequestProperty("User-Agent", ua);
         String cookies = CookieManager.getInstance().getCookie(pageUrl);
@@ -224,17 +240,30 @@ final class PageKeeper {
                 }
                 data = bo.toByteArray();
             }
-            String html = new String(data, charset);
-            if (html.length() < 200 || html.contains("id=\"kn-shell\"")) return false;   // empty or just a shell
+            String full = new String(data, charset);
+            if (full.length() < 200) return false;
+            // Sites using page_shell.php send the shell with the page's complete code embedded (kn-embedded).
+            String html = full;
+            boolean embedded = false;
+            int tagAt = full.indexOf("id=\"kn-embedded\"");
+            if (tagAt >= 0) {
+                try {
+                    int from = full.indexOf('>', tagAt) + 1;
+                    int to = full.indexOf("</script>", from);
+                    String b64 = full.substring(from, to).replaceAll("\\s+", "");
+                    html = new String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), "UTF-8");
+                    embedded = true;
+                } catch (Throwable t) { return false; }
+            } else if (full.contains("id=\"kn-shell\"")) {
+                return false;                                           // an empty shell: no page code in it
+            }
 
-            // Write the whole file in one go: temp file, then rename, so a half-written page can never be read.
-            File target = new File(StorageBridge.rootDir(app), keyFor(path));
-            File dir = target.getParentFile();
-            if (dir != null && !dir.exists()) dir.mkdirs();
-            File tmp = new File(dir, target.getName() + ".tmp");
-            try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(data); out.getFD().sync(); }
-            if (target.exists()) target.delete();
-            tmp.renameTo(target);
+            File pagesDir = new File(StorageBridge.rootDir(app), "pages");
+            if (!pagesDir.exists()) pagesDir.mkdirs();
+            String key = keyFor(path);                                   // pages/<name>.html  (what the page's JS reads)
+            writeAtomic(new File(StorageBridge.rootDir(app), key), html.getBytes("UTF-8"));
+            // The whole file the server sent (shell + page code) is what the app serves when the phone is offline.
+            writeAtomic(new File(StorageBridge.rootDir(app), key.replace(".html", ".snap.html")), data);
 
             // Everything the page uses (CSS, JS, images, fonts) goes to the asset cache.
             if (assets != null) {
