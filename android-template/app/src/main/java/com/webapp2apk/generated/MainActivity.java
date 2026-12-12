@@ -817,11 +817,9 @@ public class MainActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     currentPageSensitive = true;
                 }
-                progressBar.setVisibility(View.VISIBLE);
-                progressBarIcon.setVisibility(View.VISIBLE);
-                startProgressPulse();
+                // No dimming and no spinner while a page opens: pages are saved on the phone and show instantly.
                 view.animate().cancel();
-                view.setAlpha(0.3f);
+                view.setAlpha(1f);
 
                 if (!shortcutsRegistered) {
                     shortcutsRegistered = true;
@@ -929,7 +927,7 @@ public class MainActivity extends AppCompatActivity {
                     progressBar.setVisibility(View.GONE);
                     progressBarIcon.setVisibility(View.GONE);
                     stopProgressPulse();
-                    view.animate().alpha(1f).setDuration(250).start();
+                    view.setAlpha(1f);
                 };
                 view.postVisualStateCallback(visualStateRequestId, new WebView.VisualStateCallback() {
                     @Override

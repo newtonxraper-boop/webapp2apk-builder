@@ -21,3 +21,11 @@ Only the *changing data* (what the page's own JavaScript fetches) goes over the 
 - Keep pages as shells; load live data with `fetch()` after the page opens (that is never cached by the app).
 - Don't put one-time tokens (CSRF, user-specific numbers) in the page HTML, because the page HTML is reused. Load those with `fetch()` too.
 - Not compiled or run on a device yet: build the APK, open the app online once, wait for "pages saved" in Settings, then tap around (also in airplane mode).
+
+## Page code is kept, only data updates (works for any website)
+- A page's code is saved the first time it is opened (the sync also saves every page found by following links). Nothing is
+  site-specific in the app.
+- A tap shows the saved code at once; the page's own JS then fetches the current data. A site can do this itself with
+  `fetch()`, or use the optional shell pattern (a small server-side file that returns an empty shell and keeps the last
+  real page in `AndroidStorage` under `pages/`, then patches only changed data into the page on screen).
+- The dim and spinner while a page opens were removed from `MainActivity.onPageStarted`.
