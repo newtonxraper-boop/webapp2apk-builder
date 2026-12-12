@@ -821,6 +821,14 @@ public class MainActivity extends AppCompatActivity {
                 view.animate().cancel();
                 view.setAlpha(1f);
 
+                // Keep this page's full code in the app folder from a background thread: it carries on even if the
+                // person leaves the page after 2 seconds.
+                try {
+                    if (url != null && !currentPageSensitive && isCurrentlyOnline) {
+                        PageKeeper.keep(MainActivity.this, url, homeUrl, view.getSettings().getUserAgentString(), assetCache);
+                    }
+                } catch (Exception ignored) { }
+
                 if (!shortcutsRegistered) {
                     shortcutsRegistered = true;
                     setupHomeScreenShortcuts();

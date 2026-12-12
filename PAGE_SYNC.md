@@ -29,3 +29,10 @@ Only the *changing data* (what the page's own JavaScript fetches) goes over the 
   `fetch()`, or use the optional shell pattern (a small server-side file that returns an empty shell and keeps the last
   real page in `AndroidStorage` under `pages/`, then patches only changed data into the page on screen).
 - The dim and spinner while a page opens were removed from `MainActivity.onPageStarted`.
+
+## Keeping a page's code even if you leave after 2 seconds (`PageKeeper.java`)
+When any page starts opening, `PageKeeper` downloads the real page on its own background thread and writes the whole HTML
+to `appdata/pages/<path>.html` (temp file + rename, so it is never half-written). Its CSS/JS/images/fonts go to the asset
+cache. Leaving the page does not stop it. The page's JS can read the code back with
+`AndroidStorage.readText('pages/_path_php.html')`. Skipped: other sites, login/logout pages, addresses with `?query`,
+redirects (e.g. to a login page), and pages saved in the last 20 seconds.
