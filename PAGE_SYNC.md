@@ -36,3 +36,13 @@ to `appdata/pages/<path>.html` (temp file + rename, so it is never half-written)
 cache. Leaving the page does not stop it. The page's JS can read the code back with
 `AndroidStorage.readText('pages/_path_php.html')`. Skipped: other sites, login/logout pages, addresses with `?query`,
 redirects (e.g. to a login page), and pages saved in the last 20 seconds.
+
+## `files.php`: write all the site's pages the moment the app opens
+Put a `files.php` on the site that returns a JSON array of page file names (see the election system's `files.php`, which
+builds it automatically from a marker in each page). On every app start `PageKeeper.keepAll` reads it and writes each listed
+page, in full, into `appdata/pages/` on a background thread. A site without `files.php` is simply skipped.
+
+## Settings button: "Fetch pages now" (manual page fetcher)
+The Settings button now runs `PageKeeper.fetchAllNow`: it downloads every page listed in the site's `files.php` right away
+(no waiting, no throttle), shows "Fetching pages... n of total", writes each page into `appdata/pages/`, then runs the normal
+`PageSync` crawl to save stylesheets, scripts, images and any other linked pages.

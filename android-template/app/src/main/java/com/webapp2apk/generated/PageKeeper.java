@@ -72,7 +72,129 @@ final class PageKeeper {
         } catch (Throwable ignored) { }
     }
 
-    private static void save(Context app, String pageUrl, String path, String ua, AssetCache assets) throws Exception {
+    /**
+     * The moment the app opens: read the site's files.php (a JSON list of page names) and write every listed page into
+     * the app folder, one after another, on a background thread. Pages already saved in the last few minutes are skipped.
+     */
+    static void keepAll(final Context ctx, final String homeUrl, final String userAgent, final AssetCache assets) {
+        try {
+            final Context app = ctx.getApplicationContext();
+            EXEC.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        Uri home = Uri.parse(homeUrl);
+                        String p = home.getPath() == null ? "/" : home.getPath();
+                        int slash = p.lastIndexOf('/');
+                        String dir = p.substring(0, slash + 1);
+                        String origin = home.getScheme() + "://" + home.getAuthority();
+                        String listUrl = origin + dir + "files.php";
+                        HttpURLConnection c = (HttpURLConnection) new URL(listUrl).openConnection();
+                        c.setConnectTimeout(10000);
+                        c.setReadTimeout(20000);
+                        if (userAgent != null) c.setRequestProperty("User-Agent", userAgent);
+                        String cookies = CookieManager.getInstance().getCookie(listUrl);
+                        if (cookies != null && !cookies.isEmpty()) c.setRequestProperty("Cookie", cookies);
+                        String body;
+                        try {
+                            if (c.getResponseCode() != 200) return;      // site has no files.php: nothing to do
+                            try (InputStream in = c.getInputStream()) {
+                                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                                byte[] buf = new byte[8192];
+                                int n;
+                                while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > 512 * 1024) return; }
+                                body = new String(bo.toByteArray(), "UTF-8");
+                            }
+                        } finally { c.disconnect(); }
+                        org.json.JSONArray arr = new org.json.JSONArray(body);
+                        for (int i = 0; i < arr.length() && i < 300; i++) {
+                            String name = arr.optString(i, "");
+                            if (name.isEmpty() || name.contains("/") || name.contains("..") || name.contains("?")) continue;
+                            String pageUrl = origin + dir + name;
+                            Long prev = LAST.get(pageUrl);
+                            long now = System.currentTimeMillis();
+                            if (prev != null && now - prev < 5 * 60_000L) continue;
+                            LAST.put(pageUrl, now);
+                            try { save(app, pageUrl, dir + name, userAgent, assets); } catch (Throwable ignored) { }
+                            try { Thread.sleep(150); } catch (InterruptedException e) { return; }
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            });
+        } catch (Throwable ignored) { }
+    }
+
+    // ---------------------------------------------------------------- manual "Fetch pages" (Settings button)
+
+    interface Listener {
+        void onProgress(int done, int total);
+        void onFinished(int saved, int total);
+    }
+
+    private static volatile boolean manualRunning = false;
+    private static volatile int mDone = 0, mTotal = 0, mSaved = 0;
+
+    static boolean isManualRunning() { return manualRunning; }
+    static int manualDone() { return mDone; }
+    static int manualTotal() { return mTotal; }
+
+    /**
+     * Manual page fetcher: downloads EVERY page listed in the site's files.php right now (ignores the 20 s / 5 min
+     * throttles) and writes each one into the app folder, reporting progress. Used by the Settings button.
+     */
+    static void fetchAllNow(final Context ctx, final String homeUrl, final String userAgent,
+                            final AssetCache assets, final Listener listener) {
+        if (manualRunning) return;
+        manualRunning = true; mDone = 0; mTotal = 0; mSaved = 0;
+        final Context app = ctx.getApplicationContext();
+        EXEC.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    Uri home = Uri.parse(homeUrl.replace("#chrome", ""));
+                    String p = home.getPath() == null ? "/" : home.getPath();
+                    String dir = p.substring(0, p.lastIndexOf('/') + 1);
+                    String origin = home.getScheme() + "://" + home.getAuthority();
+                    String listUrl = origin + dir + "files.php";
+                    HttpURLConnection c = (HttpURLConnection) new URL(listUrl).openConnection();
+                    c.setConnectTimeout(10000);
+                    c.setReadTimeout(20000);
+                    if (userAgent != null) c.setRequestProperty("User-Agent", userAgent);
+                    String cookies = CookieManager.getInstance().getCookie(listUrl);
+                    if (cookies != null && !cookies.isEmpty()) c.setRequestProperty("Cookie", cookies);
+                    String body = "[]";
+                    try {
+                        if (c.getResponseCode() == 200) {
+                            try (InputStream in = c.getInputStream()) {
+                                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                                byte[] buf = new byte[8192];
+                                int n;
+                                while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); if (bo.size() > 512 * 1024) break; }
+                                body = new String(bo.toByteArray(), "UTF-8");
+                            }
+                        }
+                    } finally { c.disconnect(); }
+                    org.json.JSONArray arr = new org.json.JSONArray(body);
+                    mTotal = Math.min(arr.length(), 300);
+                    if (listener != null) listener.onProgress(0, mTotal);
+                    for (int i = 0; i < mTotal; i++) {
+                        String name = arr.optString(i, "");
+                        if (!name.isEmpty() && !name.contains("/") && !name.contains("..") && !name.contains("?")) {
+                            String pageUrl = origin + dir + name;
+                            LAST.put(pageUrl, System.currentTimeMillis());
+                            try { if (save(app, pageUrl, dir + name, userAgent, assets)) mSaved++; } catch (Throwable ignored) { }
+                        }
+                        mDone = i + 1;
+                        if (listener != null) listener.onProgress(mDone, mTotal);
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    manualRunning = false;
+                    if (listener != null) listener.onFinished(mSaved, mTotal);
+                }
+            }
+        });
+    }
+
+    private static boolean save(Context app, String pageUrl, String path, String ua, AssetCache assets) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(pageUrl).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);
@@ -83,11 +205,11 @@ final class PageKeeper {
         String cookies = CookieManager.getInstance().getCookie(pageUrl);
         if (cookies != null && !cookies.isEmpty()) c.setRequestProperty("Cookie", cookies);
         try {
-            if (c.getResponseCode() != 200) return;
+            if (c.getResponseCode() != 200) return false;
             Uri fin = Uri.parse(c.getURL().toString());
-            if (fin.getPath() == null || !fin.getPath().equals(path)) return;   // redirected (e.g. to a login page)
+            if (fin.getPath() == null || !fin.getPath().equals(path)) return false;   // redirected (e.g. to a login page)
             String ct = c.getContentType();
-            if (ct == null || !ct.toLowerCase().contains("text/html")) return;
+            if (ct == null || !ct.toLowerCase().contains("text/html")) return false;
             String charset = "UTF-8";
             Matcher mc = Pattern.compile("(?i)charset=([\\w-]+)").matcher(ct);
             if (mc.find()) charset = mc.group(1);
@@ -98,12 +220,12 @@ final class PageKeeper {
                 int n;
                 while ((n = in.read(buf)) > 0) {
                     bo.write(buf, 0, n);
-                    if (bo.size() > MAX_BYTES) return;
+                    if (bo.size() > MAX_BYTES) return false;
                 }
                 data = bo.toByteArray();
             }
             String html = new String(data, charset);
-            if (html.length() < 200 || html.contains("id=\"kn-shell\"")) return;   // empty or just a shell
+            if (html.length() < 200 || html.contains("id=\"kn-shell\"")) return false;   // empty or just a shell
 
             // Write the whole file in one go: temp file, then rename, so a half-written page can never be read.
             File target = new File(StorageBridge.rootDir(app), keyFor(path));
@@ -144,5 +266,6 @@ final class PageKeeper {
         } finally {
             c.disconnect();
         }
+        return true;
     }
 }

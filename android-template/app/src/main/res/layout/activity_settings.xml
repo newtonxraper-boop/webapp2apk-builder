@@ -266,7 +266,7 @@
                     android:paddingTop="10dp"
                     android:paddingBottom="10dp"
                     android:background="@drawable/settings_pill_button_bg"
-                    android:text="Update pages"
+                    android:text="Fetch pages now"
                     android:textColor="#FFFFFF"
                     android:textStyle="bold"
                     android:textSize="13.5sp"

@@ -306,6 +306,11 @@ public class MainActivity extends AppCompatActivity {
         KeepAliveService.start(this);
 
         webView.loadUrl(startUrl);
+
+        // The moment the app opens: write every page listed in the site's files.php into the app folder.
+        try {
+            if (isCurrentlyOnline) PageKeeper.keepAll(this, homeUrl, webView.getSettings().getUserAgentString(), assetCache);
+        } catch (Exception ignored) { }
     }
 
     @Override

@@ -282,7 +282,7 @@ public class SettingsActivity extends AppCompatActivity {
     private final Runnable pagesTicker = new Runnable() {
         @Override public void run() {
             refreshPagesStatus();
-            if (PageSync.isRunning()) pagesHandler.postDelayed(this, 500);
+            if (PageSync.isRunning() || PageKeeper.isManualRunning()) pagesHandler.postDelayed(this, 500);
         }
     };
 
@@ -295,32 +295,48 @@ public class SettingsActivity extends AppCompatActivity {
 
         TextView button = findViewById(R.id.updatePagesButton);
         button.setOnClickListener(v -> {
-            if (PageSync.isRunning()) {
-                Toast.makeText(this, "Already updating pages", Toast.LENGTH_SHORT).show();
+            if (PageSync.isRunning() || PageKeeper.isManualRunning()) {
+                Toast.makeText(this, "Already fetching pages", Toast.LENGTH_SHORT).show();
                 return;
             }
-            PageSync.start(getApplicationContext(), App.appConfig.optString("app_url", getString(R.string.app_url)).replace("#chrome", ""), true, new PageSync.Listener() {
-                @Override public void onProgress(int done, int total) {}
-                @Override public void onFinished(int pagesSaved) {
+            final String home = App.appConfig.optString("app_url", getString(R.string.app_url)).replace("#chrome", "");
+            // 1) fetch every page listed in the site's files.php and write it into the app folder
+            PageKeeper.fetchAllNow(getApplicationContext(), home, System.getProperty("http.agent"), null, new PageKeeper.Listener() {
+                @Override public void onProgress(int done, int total) {
+                    runOnUiThread(() -> refreshPagesStatus());
+                }
+                @Override public void onFinished(int saved, int total) {
                     runOnUiThread(() -> {
-                        refreshPagesStatus();
                         Toast.makeText(SettingsActivity.this,
-                                pagesSaved > 0 ? "Pages updated (" + pagesSaved + " saved)"
-                                        : "Could not update pages - check your connection",
+                                total > 0 ? "Fetched " + saved + " of " + total + " pages" : "No pages listed (files.php) - checking links",
                                 Toast.LENGTH_LONG).show();
+                        // 2) then the normal crawl saves their stylesheets, scripts, images and any other linked pages
+                        PageSync.start(getApplicationContext(), home, true, new PageSync.Listener() {
+                            @Override public void onProgress(int d, int t) {}
+                            @Override public void onFinished(int pagesSaved) {
+                                runOnUiThread(() -> refreshPagesStatus());
+                            }
+                        });
+                        pagesHandler.post(pagesTicker);
+                        refreshPagesStatus();
                     });
                 }
             });
             pagesHandler.post(pagesTicker);
         });
         refreshPagesStatus();
-        if (PageSync.isRunning()) pagesHandler.post(pagesTicker);
+        if (PageSync.isRunning() || PageKeeper.isManualRunning()) pagesHandler.post(pagesTicker);
     }
 
     private void refreshPagesStatus() {
         TextView status = findViewById(R.id.pagesStatusText);
         TextView button = findViewById(R.id.updatePagesButton);
         if (status == null) return;
+        if (PageKeeper.isManualRunning()) {
+            status.setText("Fetching pages... " + PageKeeper.manualDone() + " of " + PageKeeper.manualTotal());
+            button.setAlpha(0.5f);
+            return;
+        }
         if (PageSync.isRunning()) {
             status.setText("Updating... " + PageSync.progressDone() + " of " + Math.max(PageSync.progressTotal(), PageSync.progressDone()) + " pages");
             button.setAlpha(0.5f);
@@ -330,7 +346,7 @@ public class SettingsActivity extends AppCompatActivity {
         long last = PageSync.lastSync(this);
         int count = PageSync.savedCount(this);
         if (last <= 0) {
-            status.setText("No pages saved yet - tap Update pages while online");
+            status.setText("No pages saved yet - tap Fetch pages now while online");
         } else {
             CharSequence ago = android.text.format.DateUtils.getRelativeTimeSpanString(
                     last, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS);
