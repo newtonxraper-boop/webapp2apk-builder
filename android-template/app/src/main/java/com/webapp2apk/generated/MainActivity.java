@@ -24,6 +24,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.webkit.URLUtil;
@@ -156,6 +157,8 @@ public class MainActivity extends AppCompatActivity {
     private String pendingDownloadFileName;
 
     private long backPressedAt = 0;
+    private float edgeDownX = -1f, edgeDownY = 0f;
+    private boolean goingBack = false;
 
     private ConnectivityManager.NetworkCallback networkCallback;
     private final android.os.Handler bannerDebounceHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -196,6 +199,7 @@ public class MainActivity extends AppCompatActivity {
     private String lastPageUrl;
     private String[] pendingCredentials;
     private volatile boolean skipAutoLoginOnce = false;
+    private volatile long lastAutoLoginAt = 0;
     private static final long COOKIE_FLUSH_MIN_INTERVAL_MS = 2000;
 
     private String lastDownloadUrl;
@@ -305,6 +309,8 @@ public class MainActivity extends AppCompatActivity {
         UpdateWorker.scheduleIfNeeded(getApplicationContext());
         KeepAliveService.start(this);
 
+        PageKeeper.init(this);
+        HotPages.preload(getApplicationContext(), offlineCacheDir);
         try { getSharedPreferences("pagekeeper", MODE_PRIVATE).edit().putString("ua", webView.getSettings().getUserAgentString()).apply(); } catch (Exception ignored) { }
         webView.loadUrl(startUrl);
 
@@ -804,6 +810,7 @@ public class MainActivity extends AppCompatActivity {
                     CredentialVault.clear(getApplicationContext());
                     pendingCredentials = null;
                     skipAutoLoginOnce = true;
+                    HotPages.clear();            // forget in-memory pages of the person who just signed out
                 }
 
                 Uri homeUri = Uri.parse(homeUrl);
@@ -907,6 +914,19 @@ public class MainActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     return null;
                 }
+            }
+
+            @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                // Quick slide + fade so switching pages feels like an app (forward slides in from the right, back from the left).
+                try {
+                    float d = getResources().getDisplayMetrics().density;
+                    view.animate().cancel();
+                    view.setTranslationX((goingBack ? -1 : 1) * 28 * d);
+                    view.setAlpha(0.6f);
+                    view.animate().translationX(0f).alpha(1f).setDuration(160).start();
+                } catch (Exception ignored) { }
+                goingBack = false;
             }
 
             @Override
@@ -1249,6 +1269,19 @@ public class MainActivity extends AppCompatActivity {
         File bodyFile = new File(offlineCacheDir, cacheKey + ".body.gz");
         File metaFile = new File(offlineCacheDir, cacheKey + ".meta");
 
+        // FASTEST PATH: the page is already in memory - answer the tap at once (no disk read, no gunzip, no network wait).
+        if (request.isForMainFrame() && uri.getQuery() == null) {
+            byte[] hot = HotPages.get(uri.toString());
+            if (hot != null) {
+                if (isCurrentlyOnline) revalidatePageInBackground(uri, bodyFile, metaFile);
+                try {
+                    java.util.Map<String, String> hh = new java.util.HashMap<>();
+                    hh.put("Cache-Control", "no-store");
+                    return new WebResourceResponse("text/html", "UTF-8", 200, "OK", hh, new java.io.ByteArrayInputStream(hot));
+                } catch (Exception ignored) { }
+            }
+        }
+
         if (!isCurrentlyOnline) {
             // Prefer the snapshot written by PageKeeper (shell + the page's full code) when it is newer than the
             // app's own cached copy, or when the app has no cached copy of this page at all.
@@ -1381,6 +1414,7 @@ public class MainActivity extends AppCompatActivity {
             // masquerading as a normal 200 response. Refuse it and serve
             // the cached copy instead of ever showing it.
             String finalHost = conn.getURL() != null ? conn.getURL().getHost() : null;
+            final String finalPath = conn.getURL() != null ? conn.getURL().getPath() : null;
             if (!isSameSiteHost(uri.getHost(), finalHost)) {
                 conn.disconnect();
                 return serveFromCacheFile(bodyFile, metaFile, uri);
@@ -1425,6 +1459,12 @@ public class MainActivity extends AppCompatActivity {
                 conn.disconnect();
 
                 writeGzipFileQuietly(bodyFile, data);
+                if (mimeType != null && mimeType.toLowerCase().contains("html")
+                        && uri.getPath() != null && uri.getPath().equals(finalPath)     // not a redirect (e.g. to a login page)
+                        && !isSensitiveUrl(uri)) {
+                    PageKeeper.saveFromResponse(uri.toString(), data, encoding);
+                    if (uri.getQuery() == null) HotPages.put(uri.toString(), data);   // a page opened even once is kept in the app folder
+                }
                 writeFileQuietly(metaFile, buildMetaString(mimeType, encoding, etag, lastModified).getBytes("UTF-8"));
                 maybeEnforceCacheSizeLimit();
 
@@ -2245,8 +2285,18 @@ public class MainActivity extends AppCompatActivity {
                 skipAutoLoginOnce = false;
                 return null;
             }
+            // One automatic sign-in attempt only. If the sign-in page is asked for saved details again within
+            // 45 seconds, the last attempt did not work (old or wrong password): forget the saved details so the app
+            // stops re-submitting them (that repeats failures and trips the site's lock-out) and let the person type.
+            long now = System.currentTimeMillis();
+            if (now - lastAutoLoginAt < 45_000L) {
+                CredentialVault.clear(getApplicationContext());
+                lastAutoLoginAt = 0;
+                return null;
+            }
             String[] creds = CredentialVault.get(getApplicationContext());
             if (creds == null) return null;
+            lastAutoLoginAt = now;
             try {
                 JSONObject o = new JSONObject();
                 o.put("u", creds[0]);
@@ -3172,6 +3222,37 @@ public class MainActivity extends AppCompatActivity {
         return cachedNavItems;
     }
 
+    /** Swipe in from the left edge = go back (like a native app). */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        try {
+            float d = getResources().getDisplayMetrics().density;
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    edgeDownX = ev.getX() <= 24 * d ? ev.getX() : -1f;
+                    edgeDownY = ev.getY();
+                    break;
+                case MotionEvent.ACTION_UP:
+                    if (edgeDownX >= 0) {
+                        float dx = ev.getX() - edgeDownX, dy = Math.abs(ev.getY() - edgeDownY);
+                        edgeDownX = -1f;
+                        if (dx > 90 * d && dy < 70 * d && webView != null && webView.canGoBack()) {
+                            goingBack = true;
+                            webView.goBack();
+                            return true;
+                        }
+                    }
+                    break;
+                case MotionEvent.ACTION_CANCEL:
+                    edgeDownX = -1f;
+                    break;
+                default:
+                    break;
+            }
+        } catch (Exception ignored) { }
+        return super.dispatchTouchEvent(ev);
+    }
+
     /**
      * Registered via OnBackPressedDispatcher instead of overriding
      * onBackPressed() directly - on Android 13+ (with the manifest's
@@ -3185,6 +3266,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void handleOnBackPressed() {
                 if (webView.canGoBack()) {
+                    goingBack = true;
                     webView.goBack();
                     return;
                 }

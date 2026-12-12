@@ -194,6 +194,74 @@ final class PageKeeper {
         });
     }
 
+    /** Deletes every page kept in the app folder (used by Settings > Clear offline cache). */
+    static void clearAll(Context ctx) {
+        try {
+            File dir = new File(StorageBridge.rootDir(ctx), "pages");
+            File[] files = dir.listFiles();
+            if (files != null) for (File f : files) f.delete();
+            LAST.clear();
+            HotPages.clear();
+        } catch (Throwable ignored) { }
+    }
+
+    private static volatile Context appCtx;
+
+    /** Call once at startup so pages written by other parts of the app (page cache, crawler) can be mirrored here. */
+    static void init(Context ctx) { if (ctx != null) appCtx = ctx.getApplicationContext(); }
+
+    /**
+     * Writes one downloaded page into the app folder: pages/<name>.snap.html (the whole file the server sent) and
+     * pages/<name>.html (the real page, decoded from the shell's embedded copy when there is one).
+     * Returns the real page's HTML, or null if the data is not a usable page (empty or just an empty shell).
+     */
+    static String store(Context app, String path, byte[] data, String charset) {
+        try {
+            String full = new String(data, charset == null ? "UTF-8" : charset);
+            if (full.length() < 200) return null;
+            String lp = path == null ? "" : path.toLowerCase();
+            for (String bad : new String[]{"login", "logout", "signin", "signup", "register", "forgot", "password", "checkout", "payment", "cart"}) {
+                if (lp.contains(bad)) return null;                      // sign-in style pages are never kept
+            }
+            String html = full;
+            int tagAt = full.indexOf("id=\"kn-embedded\"");
+            if (tagAt >= 0) {
+                int from = full.indexOf('>', tagAt) + 1;
+                int to = full.indexOf("</script>", from);
+                String b64 = full.substring(from, to).replaceAll("\\s+", "");
+                html = new String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), "UTF-8");
+            } else if (full.contains("id=\"kn-shell\"")) {
+                return null;                                            // an empty shell: no page code in it
+            }
+            if (html.toLowerCase().contains("type=\"password\"") || html.toLowerCase().contains("type='password'")) {
+                return null;                                            // a page with a password box is a sign-in form
+            }
+            String key = keyFor(path);                                  // pages/<name>.html  (what the page's JS reads)
+            writeAtomic(new File(StorageBridge.rootDir(app), key), html.getBytes("UTF-8"));
+            writeAtomic(new File(StorageBridge.rootDir(app), key.replace(".html", ".snap.html")), data);
+            return html;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /**
+     * A page the person opens even once is written here the moment its response arrives (called from the app's page
+     * cache and from the crawler), with no extra download and no dependence on the page staying open.
+     */
+    static void saveFromResponse(String url, byte[] data, String charset) {
+        try {
+            Context app = appCtx;
+            if (app == null || data == null) return;
+            Uri uri = Uri.parse(url);
+            String sch = uri.getScheme();
+            if (sch == null || !(sch.equals("http") || sch.equals("https"))) return;
+            if (uri.getQuery() != null) return;
+            String path = uri.getPath() == null || uri.getPath().isEmpty() ? "/" : uri.getPath();
+            if (store(app, path, data, charset) != null) HotPages.put(url, data);
+        } catch (Throwable ignored) { }
+    }
+
     /** Write a whole file in one go (temp file + rename) so a half-written page can never be read. */
     private static void writeAtomic(File target, byte[] bytes) throws Exception {
         File dir = target.getParentFile();
@@ -240,30 +308,9 @@ final class PageKeeper {
                 }
                 data = bo.toByteArray();
             }
-            String full = new String(data, charset);
-            if (full.length() < 200) return false;
-            // Sites using page_shell.php send the shell with the page's complete code embedded (kn-embedded).
-            String html = full;
-            boolean embedded = false;
-            int tagAt = full.indexOf("id=\"kn-embedded\"");
-            if (tagAt >= 0) {
-                try {
-                    int from = full.indexOf('>', tagAt) + 1;
-                    int to = full.indexOf("</script>", from);
-                    String b64 = full.substring(from, to).replaceAll("\\s+", "");
-                    html = new String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), "UTF-8");
-                    embedded = true;
-                } catch (Throwable t) { return false; }
-            } else if (full.contains("id=\"kn-shell\"")) {
-                return false;                                           // an empty shell: no page code in it
-            }
-
-            File pagesDir = new File(StorageBridge.rootDir(app), "pages");
-            if (!pagesDir.exists()) pagesDir.mkdirs();
-            String key = keyFor(path);                                   // pages/<name>.html  (what the page's JS reads)
-            writeAtomic(new File(StorageBridge.rootDir(app), key), html.getBytes("UTF-8"));
-            // The whole file the server sent (shell + page code) is what the app serves when the phone is offline.
-            writeAtomic(new File(StorageBridge.rootDir(app), key.replace(".html", ".snap.html")), data);
+            String html = store(app, path, data, charset);
+            if (html == null) return false;
+            HotPages.put(pageUrl, data);
 
             // Everything the page uses (CSS, JS, images, fonts) goes to the asset cache.
             if (assets != null) {

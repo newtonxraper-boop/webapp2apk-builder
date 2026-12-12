@@ -53,3 +53,25 @@ With `page_shell.php` on the server, a plain GET returns the loader shell with t
 the PageSync crawl, or `PageKeeper`) already holds the page's full code. `PageKeeper` also writes
 `appdata/pages/<name>.snap.html` (the whole file) and `<name>.html` (the decoded page); when the phone is offline,
 `MainActivity` serves the newest of the app cache or the snapshot, so a page opens offline even if the app never cached it.
+
+## A page opened even once is kept (no second visit needed)
+The moment a page's response arrives - when you open it (`MainActivity.fetchAndCache`) or when the crawler downloads it
+(`PageSync.fetchPage`) - `PageKeeper.saveFromResponse` writes it into the app folder (`pages/<name>.snap.html` + `<name>.html`)
+from that same response, with no extra download and no need for the page to stay open. Offline, `MainActivity` serves it from there.
+
+## App feel (v14)
+- Swipe in from the left edge = back; pages slide/fade in (forward from the right, back from the left); double-back to exit.
+- Sign-in pages, pages with a password box, sensitive URLs and redirected responses are never kept in the app folder.
+- Settings > Clear offline cache also clears the pages kept in the app folder.
+
+## Sign-in safety (v15)
+The app's saved-credentials auto sign-in now tries ONCE. If the sign-in page asks for the saved details again within 45 s
+(the attempt failed), the saved details are forgotten and the person types them. This stops a stale password being re-sent
+over and over, which trips a site's lock-out (e.g. an exponential lock-out that disables the sign-in boxes).
+
+## Taps answered from memory (v16)
+`HotPages` keeps the pages you use in RAM (24 MB budget, least-recently-used dropped). They are loaded when the app starts and
+refreshed whenever a page is downloaded, so a tap is answered with no disk read, no gunzip and no network wait; the page's own
+updater then patches in the current data. Logging out and "Clear offline cache" empty it.
+With `page_shell.php` the server no longer wraps the page in a loader: the page is sent as is with a small updater script
+appended, so the phone parses it ONCE (before, it parsed a loader and then re-wrote the whole page).

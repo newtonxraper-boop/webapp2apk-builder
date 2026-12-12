@@ -377,6 +377,7 @@ public class SettingsActivity extends AppCompatActivity {
                 }
             }
             new File(getFilesDir(), "pages_index.txt").delete();
+            PageKeeper.clearAll(getApplicationContext());
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                     .remove(PageSync.K_LAST_SYNC).remove(PageSync.K_PAGE_COUNT).apply();
             refreshPagesStatus();

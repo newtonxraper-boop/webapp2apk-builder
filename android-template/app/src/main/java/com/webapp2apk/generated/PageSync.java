@@ -155,6 +155,7 @@ final class PageSync {
      * once. Does nothing if a sync is already running.
      */
     static void start(final Context appCtx, final String homeUrl, final boolean force, final Listener listener) {
+        PageKeeper.init(appCtx);
         if (running) return;
         running = true;
         done = 0;
@@ -314,6 +315,12 @@ final class PageSync {
                          GZIPOutputStream gzos = new GZIPOutputStream(fos)) {
                         gzos.write(data);
                     }
+                    try {
+                        String fp = conn.getURL() != null ? conn.getURL().getPath() : null;
+                        if (mime.toLowerCase(Locale.ROOT).contains("html") && new URL(url).getPath().equals(fp)) {
+                            PageKeeper.saveFromResponse(url, data, charset);       // not a redirect (e.g. to a login page)
+                        }
+                    } catch (Exception ignored) { }
                     String etag = conn.getHeaderField("ETag");
                     String lm = conn.getHeaderField("Last-Modified");
                     String metaStr = mime + "|" + charset + "|" + (etag == null ? "" : etag.replace("|", ""))
