@@ -43,6 +43,8 @@ final class HotPages {
         }
     }
 
+    static synchronized int count() { return MAP.size(); }
+
     static synchronized void remove(String url) {
         byte[] old = MAP.remove(url);
         if (old != null) bytes -= old.length;

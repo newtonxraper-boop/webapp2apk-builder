@@ -361,6 +361,24 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void setupClearCacheRow() {
+        TextView statusButton = findViewById(R.id.settingsStatusButton);
+        statusButton.setOnClickListener(v -> startActivity(new Intent(this, StatusActivity.class)));
+        TextView reopenButton = findViewById(R.id.settingsReopenButton);
+        reopenButton.setOnClickListener(v -> {
+            if (UpdateRelaunch.canOpenFromBackground(getApplicationContext())) {
+                Toast.makeText(this, "Already allowed: the app reopens itself after an update", Toast.LENGTH_LONG).show();
+            } else {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())));
+                    Toast.makeText(this, "Turn on \"Allow display over other apps\" so the app can reopen itself", Toast.LENGTH_LONG).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "Could not open that setting", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        TextView savedLoginsButton = findViewById(R.id.settingsSavedLoginsButton);
+        savedLoginsButton.setOnClickListener(v -> showSavedLogins());
         TextView clearCacheButton = findViewById(R.id.settingsClearCacheButton);
         clearCacheButton.setOnClickListener(v -> {
             File cacheDir = new File(getFilesDir(), "webcache");
@@ -431,5 +449,52 @@ public class SettingsActivity extends AppCompatActivity {
             versionText.setText("Version " + info.versionName + " (" + versionCode + ")");
         } catch (Exception ignored) {
         }
+    }
+
+    // ------------------------------------------------------------------ saved logins (one per login page)
+
+    private void showSavedLogins() {
+        final java.util.List<String[]> list = CredentialVault.list(getApplicationContext());
+        if (list.isEmpty()) {
+            Toast.makeText(this, "No saved logins yet. Sign in once and the app remembers it for that login page.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) labels[i] = list.get(i)[1] + "\n" + list.get(i)[0];
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Saved logins")
+                .setItems(labels, (d, which) -> editSavedLogin(list.get(which)[0], list.get(which)[1]))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void editSavedLogin(final String key, String username) {
+        final float dp = getResources().getDisplayMetrics().density;
+        android.widget.LinearLayout box = new android.widget.LinearLayout(this);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding((int) (20 * dp), (int) (8 * dp), (int) (20 * dp), 0);
+        final android.widget.EditText user = new android.widget.EditText(this);
+        user.setHint("Username");
+        user.setText(username);
+        user.setSingleLine(true);
+        final android.widget.EditText pass = new android.widget.EditText(this);
+        pass.setHint("New password (leave empty to keep the current one)");
+        pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pass.setSingleLine(true);
+        box.addView(user);
+        box.addView(pass);
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(key)
+                .setView(box)
+                .setPositiveButton("Save", (d, w) -> {
+                    CredentialVault.update(getApplicationContext(), key, user.getText().toString().trim(), pass.getText().toString());
+                    Toast.makeText(this, "Login updated", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Delete", (d, w) -> {
+                    CredentialVault.clear(getApplicationContext(), key);
+                    Toast.makeText(this, "Login deleted", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 }

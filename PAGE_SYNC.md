@@ -75,3 +75,25 @@ refreshed whenever a page is downloaded, so a tap is answered with no disk read,
 updater then patches in the current data. Logging out and "Clear offline cache" empty it.
 With `page_shell.php` the server no longer wraps the page in a loader: the page is sent as is with a small updater script
 appended, so the phone parses it ONCE (before, it parsed a loader and then re-wrote the whole page).
+
+## Saved logins (v17)
+`CredentialVault` now keeps one encrypted sign-in per login page (key = host/path). When a login page shows a password box the
+app fills that page's own saved details and signs in while the page is hidden (shown again after 5 s or if the attempt fails).
+A failed attempt forgets that page's details so they are not re-sent (avoids lock-outs). Settings > Saved logins lists them
+(passwords are never shown) and lets you edit the username, set a new password, or delete one. Logging out forgets only the
+sign-in that was in use. Older single saved logins are not carried over: sign in once per login page.
+
+## Self-update that reopens the new version (v18)
+- Update found and downloaded (Settings > Automatic updates on): the app installs it straight away and shows "Installing the
+  update - the app will restart by itself". It waits instead (banner + idle installer as before) while the person is on a vote /
+  payment / sign-in page or typing in a box.
+- Android stops the old app during the install; `UpdateRelaunch` (armed just before the install, only when the app was in use)
+  opens the new version on `MY_PACKAGE_REPLACED`: directly if "Display over other apps" is allowed (Settings > Reopen app after
+  updates), otherwise with a high-priority "updated - tap to open" full-screen notification.
+- The very first update, and phones that do not treat this app as the installer, still show Android's own Install confirmation.
+
+## Saved data status screen (v19)
+Settings > "Saved data status" (`StatusActivity`) shows, refreshing by itself: internet state; pages kept (full code in the app
+folder / app page cache / in memory), last update; forms waiting to send (app queue, page outbox, ballots) and failed items with
+the last send problem; storage used; app version, automatic-update state and any update downloaded. Buttons: Fetch pages now,
+Send waiting items now, Retry failed items, Clear failed items.

@@ -17,6 +17,9 @@ public class BootReceiver extends BroadcastReceiver {
                 && !Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             return;
         }
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
+            UpdateRelaunch.relaunchIfArmed(context);   // open the new version by itself
+        }
         try {
             KeepAliveService.start(context);
             UpdateWorker.scheduleIfNeeded(context);

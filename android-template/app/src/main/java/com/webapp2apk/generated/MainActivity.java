@@ -197,7 +197,9 @@ public class MainActivity extends AppCompatActivity {
 
     private long lastCookieFlushTime = 0;
     private String lastPageUrl;
-    private String[] pendingCredentials;
+    private String[] pendingCredentials;                // {username, password, loginPageKey}
+    private volatile String activeLoginKey;               // login page whose saved details were last used/saved
+    private final java.util.Map<String, Long> lastAutoLoginAtByKey = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile boolean skipAutoLoginOnce = false;
     private volatile long lastAutoLoginAt = 0;
     private static final long COOKIE_FLUSH_MIN_INTERVAL_MS = 2000;
@@ -310,6 +312,7 @@ public class MainActivity extends AppCompatActivity {
         KeepAliveService.start(this);
 
         PageKeeper.init(this);
+        UpdateRelaunch.clearNotification(getApplicationContext());
         HotPages.preload(getApplicationContext(), offlineCacheDir);
         try { getSharedPreferences("pagekeeper", MODE_PRIVATE).edit().putString("ua", webView.getSettings().getUserAgentString()).apply(); } catch (Exception ignored) { }
         webView.loadUrl(startUrl);
@@ -807,7 +810,7 @@ public class MainActivity extends AppCompatActivity {
 
                 String path = uri.getPath();
                 if (path != null && path.toLowerCase().contains("logout")) {
-                    CredentialVault.clear(getApplicationContext());
+                    CredentialVault.clear(getApplicationContext(), activeLoginKey);   // only the sign-in that was in use
                     pendingCredentials = null;
                     skipAutoLoginOnce = true;
                     HotPages.clear();            // forget in-memory pages of the person who just signed out
@@ -940,7 +943,8 @@ public class MainActivity extends AppCompatActivity {
                     CookieManager.getInstance().flush();
                     lastCookieFlushTime = System.currentTimeMillis();
                     if (pendingCredentials != null) {
-                        CredentialVault.save(getApplicationContext(), pendingCredentials[0], pendingCredentials[1]);
+                        CredentialVault.save(getApplicationContext(), pendingCredentials[2], pendingCredentials[0], pendingCredentials[1]);
+                        activeLoginKey = pendingCredentials[2];
                         pendingCredentials = null;
                     }
                 } else {
@@ -1898,11 +1902,14 @@ public class MainActivity extends AppCompatActivity {
                 "  if(!window.__w2aAutoLoginTried&&window.AndroidCredentials){" +
                 "    window.__w2aAutoLoginTried=true;" +
                 "    try{" +
-                "      var savedRaw=window.AndroidCredentials.getSaved();" +
+                "      var savedRaw=window.AndroidCredentials.getSavedFor(location.href);" +
                 "      if(savedRaw){" +
                 "        var saved=JSON.parse(savedRaw);" +
                 "        var userField=pickUserField();" +
                 "        if(userField&&!userField.value&&!pwField.value){" +
+                "          var __root=document.documentElement;" +
+                "          __root.style.visibility='hidden';" +
+                "          setTimeout(function(){__root.style.visibility='';},5000);" +
                 "          userField.value=saved.u;" +
                 "          pwField.value=saved.p;" +
                 "          var remember=form.querySelector('input[type=checkbox]');" +
@@ -1920,7 +1927,7 @@ public class MainActivity extends AppCompatActivity {
                 "      try{" +
                 "        var userField=pickUserField();" +
                 "        if(userField&&pwField.value&&window.AndroidCredentials){" +
-                "          window.AndroidCredentials.capture(userField.value,pwField.value);" +
+                "          window.AndroidCredentials.captureFor(userField.value,pwField.value,location.href);" +
                 "        }" +
                 "      }catch(e){}" +
                 "    },true);" +
@@ -2274,29 +2281,36 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private class CredentialBridge {
+        /** Called when a sign-in form is submitted; the details are saved once the sign-in works (page left). */
         @android.webkit.JavascriptInterface
-        public void capture(String username, String password) {
-            pendingCredentials = new String[]{username, password};
+        public void captureFor(String username, String password, String pageUrl) {
+            String key = CredentialVault.keyFor(pageUrl);
+            if (key != null) pendingCredentials = new String[]{username, password, key};
         }
 
+        /** Saved details for THIS login page (JSON {u,p}) or null. One automatic attempt per page. */
         @android.webkit.JavascriptInterface
-        public String getSaved() {
+        public String getSavedFor(String pageUrl) {
             if (skipAutoLoginOnce) {
                 skipAutoLoginOnce = false;
                 return null;
             }
-            // One automatic sign-in attempt only. If the sign-in page is asked for saved details again within
-            // 45 seconds, the last attempt did not work (old or wrong password): forget the saved details so the app
-            // stops re-submitting them (that repeats failures and trips the site's lock-out) and let the person type.
+            String key = CredentialVault.keyFor(pageUrl);
+            if (key == null) return null;
+            // If this same login page asks again within 45 s the last attempt did not work (details changed or wrong):
+            // forget that page's saved details so they are not re-sent over and over (that trips a site's lock-out),
+            // and let the person type new ones.
             long now = System.currentTimeMillis();
-            if (now - lastAutoLoginAt < 45_000L) {
-                CredentialVault.clear(getApplicationContext());
-                lastAutoLoginAt = 0;
+            Long last = lastAutoLoginAtByKey.get(key);
+            if (last != null && now - last < 45_000L) {
+                CredentialVault.clear(getApplicationContext(), key);
+                lastAutoLoginAtByKey.remove(key);
                 return null;
             }
-            String[] creds = CredentialVault.get(getApplicationContext());
+            String[] creds = CredentialVault.get(getApplicationContext(), key);
             if (creds == null) return null;
-            lastAutoLoginAt = now;
+            lastAutoLoginAtByKey.put(key, now);
+            activeLoginKey = key;
             try {
                 JSONObject o = new JSONObject();
                 o.put("u", creds[0]);
@@ -2784,9 +2798,29 @@ public class MainActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     refreshUpdateBanner();
                     if (!finished) showSnackbar("Update download failed - tap the banner to try again");
+                    else if (UpdateManager.isAutoUpdateEnabled(app)) autoInstallWhenSafe();
                 });
             }
         }).start();
+    }
+
+    /**
+     * Update downloaded: install it right away and let the app restart itself on the new version - unless the person is in
+     * the middle of something (a vote, a payment, a sign-in, or typing); then the banner / idle installer handles it later.
+     */
+    private void autoInstallWhenSafe() {
+        try {
+            String u = webView != null ? webView.getUrl() : null;
+            String lu = u == null ? "" : u.toLowerCase();
+            if (lu.contains("vote") || lu.contains("checkout") || lu.contains("payment") || lu.contains("login")) return;
+            webView.evaluateJavascript(
+                    "(function(){var a=document.activeElement;return !!(a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));})()",
+                    value -> {
+                        if ("true".equals(value)) return;          // typing: do not interrupt
+                        showSnackbar("Installing the update - the app will restart by itself");
+                        installReadyUpdate();
+                    });
+        } catch (Exception ignored) { }
     }
 
     private void installReadyUpdate() {

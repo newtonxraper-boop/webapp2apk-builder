@@ -671,8 +671,11 @@ public final class UpdateManager {
             int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) piFlags |= PendingIntent.FLAG_MUTABLE;
             PendingIntent pending = PendingIntent.getBroadcast(c, sessionId, result, piFlags);
+            if (App.isInForeground()) UpdateRelaunch.arm(c);   // person was using the app: reopen the new version after the install
+            // (an install done while the app is idle in the background never pops the app open)
             session.commit(pending.getIntentSender());
         } catch (Exception e) {
+            UpdateRelaunch.disarm(c);
             session.abandon();
             throw e;
         } finally {

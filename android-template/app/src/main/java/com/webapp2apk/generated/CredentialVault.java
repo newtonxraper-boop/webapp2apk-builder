@@ -5,20 +5,20 @@ import android.content.SharedPreferences;
 import androidx.security.crypto.EncryptedSharedPreferences;
 import androidx.security.crypto.MasterKey;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
 /**
- * Stores the user's login credentials encrypted at rest via a key held in
- * the Android Keystore - not plain text, and not something another app (or
- * anyone poking around the file system) can read back out without that
- * hardware-backed key. The point is purely to let the app silently
- * re-submit a login if the server ever forces a fresh one, so the person
- * only has to type their password again if they explicitly log out -
- * logout is what calls clear() below.
+ * Saved sign-ins, ONE PER LOGIN PAGE (e.g. admin login, prefect login, ...), encrypted at rest with a key held in the
+ * Android Keystore. The page is identified by "host/path" (see {@link #keyFor}), so each login page gets exactly the
+ * details that belong to it, and they can be edited or deleted one by one from Settings.
  */
 final class CredentialVault {
 
-    private static final String PREFS_NAME = "secure_credentials";
-    private static final String KEY_USERNAME = "username";
-    private static final String KEY_PASSWORD = "password";
+    private static final String PREFS_NAME = "secure_credentials_v2";
+    private static final String U = "u|";
+    private static final String P = "p|";
 
     private CredentialVault() {
     }
@@ -36,25 +36,33 @@ final class CredentialVault {
         );
     }
 
-    static void save(Context context, String username, String password) {
-        if (username == null || password == null || username.isEmpty() || password.isEmpty()) return;
+    /** "host/path" of a login page address, lower-case, without query or fragment. */
+    static String keyFor(String url) {
         try {
-            prefs(context).edit()
-                    .putString(KEY_USERNAME, username)
-                    .putString(KEY_PASSWORD, password)
-                    .apply();
-        } catch (Exception ignored) {
-            // Best-effort - a failure here just means auto-login won't be
-            // available next time, never a crash.
+            android.net.Uri u = android.net.Uri.parse(url);
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase();
+            String path = u.getPath() == null || u.getPath().isEmpty() ? "/" : u.getPath().toLowerCase();
+            return host + path;
+        } catch (Exception e) {
+            return null;
         }
     }
 
-    /** Returns {username, password}, or null if nothing is saved. */
-    static String[] get(Context context) {
+    static void save(Context context, String key, String username, String password) {
+        if (key == null || username == null || password == null || username.isEmpty() || password.isEmpty()) return;
+        try {
+            prefs(context).edit().putString(U + key, username).putString(P + key, password).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Returns {username, password} saved for this login page, or null. */
+    static String[] get(Context context, String key) {
+        if (key == null) return null;
         try {
             SharedPreferences p = prefs(context);
-            String u = p.getString(KEY_USERNAME, null);
-            String pw = p.getString(KEY_PASSWORD, null);
+            String u = p.getString(U + key, null);
+            String pw = p.getString(P + key, null);
             if (u == null || pw == null) return null;
             return new String[]{u, pw};
         } catch (Exception e) {
@@ -62,10 +70,45 @@ final class CredentialVault {
         }
     }
 
-    static void clear(Context context) {
+    /** Edit: new username, and a new password only when one is given (null/empty keeps the old one). */
+    static void update(Context context, String key, String username, String passwordOrNull) {
+        if (key == null || username == null || username.isEmpty()) return;
+        try {
+            SharedPreferences p = prefs(context);
+            String oldPw = p.getString(P + key, null);
+            String pw = (passwordOrNull == null || passwordOrNull.isEmpty()) ? oldPw : passwordOrNull;
+            if (pw == null) return;
+            p.edit().putString(U + key, username).putString(P + key, pw).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    static void clear(Context context, String key) {
+        if (key == null) return;
+        try {
+            prefs(context).edit().remove(U + key).remove(P + key).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    static void clearAll(Context context) {
         try {
             prefs(context).edit().clear().apply();
         } catch (Exception ignored) {
         }
+    }
+
+    /** All saved logins as {key, username} (passwords are never listed). */
+    static List<String[]> list(Context context) {
+        List<String[]> out = new ArrayList<>();
+        try {
+            for (Map.Entry<String, ?> e : prefs(context).getAll().entrySet()) {
+                if (e.getKey().startsWith(U) && e.getValue() instanceof String) {
+                    out.add(new String[]{e.getKey().substring(U.length()), (String) e.getValue()});
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
     }
 }

@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Lets an update that this app installs itself go through without a
@@ -150,6 +152,11 @@
             android:name="com.webapp2apk.generated.GoogleSignInActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.WebApp2Apk" />
+
+        <activity
+            android:name="com.webapp2apk.generated.StatusActivity"
+            android:exported="false"
             android:theme="@style/Theme.WebApp2Apk" />
 
         <activity

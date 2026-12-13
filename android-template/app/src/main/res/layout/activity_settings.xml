@@ -311,6 +311,57 @@
                     android:textSize="13.5sp"
                     android:clickable="true"
                     android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/settingsSavedLoginsButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:paddingStart="20dp"
+                    android:paddingEnd="20dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="10dp"
+                    android:background="@drawable/sync_action_button_bg"
+                    android:text="Saved logins"
+                    android:textColor="#04150A"
+                    android:textStyle="bold"
+                    android:textSize="13.5sp"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/settingsReopenButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:paddingStart="20dp"
+                    android:paddingEnd="20dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="10dp"
+                    android:background="@drawable/sync_action_button_bg"
+                    android:text="Reopen app after updates"
+                    android:textColor="#04150A"
+                    android:textStyle="bold"
+                    android:textSize="13.5sp"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <TextView
+                    android:id="@+id/settingsStatusButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:paddingStart="20dp"
+                    android:paddingEnd="20dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="10dp"
+                    android:background="@drawable/sync_action_button_bg"
+                    android:text="Saved data status"
+                    android:textColor="#04150A"
+                    android:textStyle="bold"
+                    android:textSize="13.5sp"
+                    android:clickable="true"
+                    android:focusable="true" />
             </LinearLayout>
 
             <View
@@ -345,7 +396,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Download new versions in the background and install them when the app is closed"
+                        android:text="Download new versions in the background, install them and reopen the app on the new version"
                         android:textSize="12.5sp"
                         android:textColor="#6B6B6B" />
                 </LinearLayout>
