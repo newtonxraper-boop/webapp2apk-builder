@@ -40,6 +40,7 @@ public class OfflineQueueWorker extends Worker {
             return Result.success();
         }
         OfflineQueueSync.FlushResult result = OfflineQueueSync.flush(context);
+        try { AppDbSync.runFromPrefs(context, true); } catch (Throwable ignored) { }   // show what the sent writes changed
         return result.remaining == 0 ? Result.success() : Result.retry();
     }
 

@@ -314,7 +314,7 @@ public class MainActivity extends AppCompatActivity {
         PageKeeper.init(this);
         UpdateRelaunch.clearNotification(getApplicationContext());
         HotPages.preload(getApplicationContext(), offlineCacheDir);
-        try { getSharedPreferences("pagekeeper", MODE_PRIVATE).edit().putString("ua", webView.getSettings().getUserAgentString()).apply(); } catch (Exception ignored) { }
+        try { getSharedPreferences("pagekeeper", MODE_PRIVATE).edit().putString("ua", webView.getSettings().getUserAgentString()).putString("home", homeUrl.replace("#chrome", "")).apply(); } catch (Exception ignored) { }
         webView.loadUrl(startUrl);
 
         // The moment the app opens: write every page listed in the site's files.php into the app folder.
@@ -778,6 +778,7 @@ public class MainActivity extends AppCompatActivity {
         // Empty app-data folder the website can fill with its own pics, videos,
         // files (see StorageBridge / APP_STORAGE.md). window.AndroidStorage.
         webView.addJavascriptInterface(new StorageBridge(this, webView, homeUrl), "AndroidStorage");
+        webView.addJavascriptInterface(new DbBridge(this, webView, homeUrl), "AndroidDB");
         KeepAliveWebView.installFrameScript(webView);   // YouTube frames: stay "visible" while a song plays
 
         CookieManager cookieManager = CookieManager.getInstance();
@@ -814,6 +815,7 @@ public class MainActivity extends AppCompatActivity {
                     pendingCredentials = null;
                     skipAutoLoginOnce = true;
                     HotPages.clear();            // forget in-memory pages of the person who just signed out
+                    AppDbSync.clearData(getApplicationContext());   // and their stored database data
                 }
 
                 Uri homeUri = Uri.parse(homeUrl);

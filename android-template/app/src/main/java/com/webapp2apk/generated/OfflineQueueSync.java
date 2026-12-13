@@ -219,7 +219,7 @@ final class OfflineQueueSync {
     }
 
     private static final java.util.Set<String> REPLAY_HEADERS = new java.util.HashSet<>(java.util.Arrays.asList(
-            "content-type", "accept", "x-requested-with", "x-csrf-token", "x-xsrf-token", "csrf-token"));
+            "content-type", "accept", "x-requested-with", "x-csrf-token", "x-xsrf-token", "csrf-token", "x-app-db", "x-kn-id"));
 
     private static final class SubmitResult {
         final boolean success;

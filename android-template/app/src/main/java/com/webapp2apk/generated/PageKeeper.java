@@ -82,6 +82,11 @@ final class PageKeeper {
             EXEC.execute(new Runnable() {
                 @Override public void run() {
                     try {
+                        // Site has app_db.php: version-aware page code sync + stored database data (AppDbSync)
+                        if (AppDbSync.syncPages(app, homeUrl, userAgent, assets, false, null, null)) {
+                            AppDbSync.syncData(app, homeUrl, userAgent);
+                            return;
+                        }
                         Uri home = Uri.parse(homeUrl);
                         String p = home.getPath() == null ? "/" : home.getPath();
                         int slash = p.lastIndexOf('/');
@@ -149,6 +154,15 @@ final class PageKeeper {
         EXEC.execute(new Runnable() {
             @Override public void run() {
                 try {
+                    // Site has app_db.php: re-download every page's code and refresh the stored data
+                    final int[] sv = new int[1];
+                    if (AppDbSync.syncPages(app, homeUrl, userAgent, assets, true, new AppDbSync.Progress() {
+                        @Override public void onProgress(int d, int t) { mDone = d; mTotal = t; if (listener != null) listener.onProgress(d, t); }
+                    }, sv)) {
+                        mSaved = sv[0];
+                        AppDbSync.syncData(app, homeUrl, userAgent);
+                        return;
+                    }
                     Uri home = Uri.parse(homeUrl.replace("#chrome", ""));
                     String p = home.getPath() == null ? "/" : home.getPath();
                     String dir = p.substring(0, p.lastIndexOf('/') + 1);
@@ -202,6 +216,7 @@ final class PageKeeper {
             if (files != null) for (File f : files) f.delete();
             LAST.clear();
             HotPages.clear();
+            AppDbSync.clearData(ctx);
         } catch (Throwable ignored) { }
     }
 
@@ -279,7 +294,7 @@ final class PageKeeper {
         return f.isFile() && f.length() > 200 ? f : null;
     }
 
-    private static boolean save(Context app, String pageUrl, String path, String ua, AssetCache assets) throws Exception {
+    static boolean save(Context app, String pageUrl, String path, String ua, AssetCache assets) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(pageUrl).openConnection();
         c.setConnectTimeout(15000);
         c.setReadTimeout(30000);

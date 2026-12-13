@@ -44,6 +44,7 @@ public class PeriodicRefreshWorker extends Worker {
         Context context = getApplicationContext();
         boolean online = probeReachability(context);
         WebAppWidgetProvider.setLastOnline(context, online);
+        if (online) { try { AppDbSync.runFromPrefs(context, false); } catch (Throwable ignored) { } }
         return Result.success();
     }
 
