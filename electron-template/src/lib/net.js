@@ -133,6 +133,22 @@ function makePageFetcher(session) {
   };
 }
 
+/** requester for AppDb: background JSON calls to the app's own app_db.php, with the live login cookies. */
+function makeAppDbRequester(session) {
+  return async (url) => {
+    const requestHost = hostOf(url);
+    const res = await request({
+      url,
+      headers: { Accept: 'application/json', 'X-App-DB': 'bg' },
+      session,
+      useSessionCookies: true,
+      timeoutMs: 25000,
+      onRedirect: (status, location) => isSameSiteHost(requestHost, hostOf(location)),
+    });
+    return { status: res.status, body: res.body };
+  };
+}
+
 /** fetcher for AssetCache: same-site redirects only, no conditional headers (assets are re-fetched fresh each time their page is re-cached). */
 function makeAssetFetcher(session) {
   return async (url) => {
@@ -255,4 +271,4 @@ function downloadToFile(url, destPath, o) {
   });
 }
 
-module.exports = { downloadToFile, request, makePageFetcher, makeAssetFetcher, makeQueueSender, makeProbeRequester, fetchJson };
+module.exports = { downloadToFile, request, makeAppDbRequester, makePageFetcher, makeAssetFetcher, makeQueueSender, makeProbeRequester, fetchJson };

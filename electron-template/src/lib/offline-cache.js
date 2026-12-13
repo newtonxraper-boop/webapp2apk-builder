@@ -247,6 +247,14 @@ class PageCache {
       return { stored: false, reason: 'off-site-redirect' };
     }
 
+    // Redirected to a different page on the same site (typically a protected page sending a signed-out person to the
+    // login page): never store that under the requested address, or the login page would be "saved" as this page.
+    try {
+      const reqPath = new URL(url).pathname;
+      const finPath = new URL(res.finalUrl || url).pathname;
+      if (reqPath !== finPath) return { stored: false, reason: 'redirected' };
+    } catch (e) { /* unparsable: let the normal checks decide */ }
+
     if (res.status === 304 && existing) {
       try { const now = new Date(); fs.utimesSync(p.body, now, now); } catch (e) { /* best-effort */ }
       return { stored: true, notModified: true };

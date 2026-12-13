@@ -37,7 +37,7 @@ const DUPLICATE_WINDOW_MS = 2000;
 // Headers worth replaying. Content-Type matters most: a JSON fetch() replayed
 // without it is unreadable to most servers. The rest are the usual
 // "this is an AJAX call / here's the CSRF token" markers.
-const REPLAY_HEADER_WHITELIST = ['content-type', 'accept', 'x-requested-with', 'x-csrf-token', 'x-xsrf-token', 'csrf-token'];
+const REPLAY_HEADER_WHITELIST = ['content-type', 'accept', 'x-requested-with', 'x-csrf-token', 'x-xsrf-token', 'csrf-token', 'x-app-db', 'x-kn-id'];
 
 function pickReplayHeaders(headers) {
   const out = {};
@@ -75,7 +75,7 @@ function buildRequest(item) {
   const extra = pickReplayHeaders(item.headers);
   const hasFile = fields.some((f) => f && f.type === 'file');
   const headers = {};
-  for (const k of ['accept', 'x-requested-with', 'x-csrf-token', 'x-xsrf-token', 'csrf-token']) {
+  for (const k of ['accept', 'x-requested-with', 'x-csrf-token', 'x-xsrf-token', 'csrf-token', 'x-app-db', 'x-kn-id']) {
     if (extra[k]) headers[k] = extra[k];
   }
 

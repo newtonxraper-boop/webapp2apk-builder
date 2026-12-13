@@ -387,6 +387,8 @@ public class MainActivity extends AppCompatActivity {
         super.onPause();
         activeInstance = null;
         disableNfcForegroundDispatch();
+        refreshLeftPage(currentPageUrl);                 // leaving the app = leaving the page: update its saved copy
+        // (no 'leave' flag needed: refreshLeftPage ignores pages that are unsaved, sensitive, off-site or checked recently)
         // While a song session is alive the WebView must keep running, or the
         // music stops the moment the app leaves the screen (see MediaBridge).
         boolean musicActive = MediaBridge.isSessionActive();
@@ -829,7 +831,11 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
+                final String leavingUrl = currentPageUrl;
                 currentPageUrl = url == null ? "" : url;
+                if (leavingUrl != null && !leavingUrl.isEmpty() && !stripFrag(leavingUrl).equals(stripFrag(currentPageUrl))) {
+                    refreshLeftPage(leavingUrl);          // the person just left that page: check it for a newer version now
+                }
                 try {
                     currentPageSensitive = url == null || isSensitiveUrl(Uri.parse(url));
                 } catch (Exception e) {
@@ -842,7 +848,7 @@ public class MainActivity extends AppCompatActivity {
                 // Keep this page's full code in the app folder from a background thread: it carries on even if the
                 // person leaves the page after 2 seconds.
                 try {
-                    if (url != null && !currentPageSensitive && isCurrentlyOnline) {
+                    if (url != null && !currentPageSensitive && isCurrentlyOnline && PageKeeper.snapshotFor(MainActivity.this, Uri.parse(url)) == null) {
                         PageKeeper.keep(MainActivity.this, url, homeUrl, view.getSettings().getUserAgentString(), assetCache);
                     }
                 } catch (Exception ignored) { }
@@ -1279,7 +1285,7 @@ public class MainActivity extends AppCompatActivity {
         if (request.isForMainFrame() && uri.getQuery() == null) {
             byte[] hot = HotPages.get(uri.toString());
             if (hot != null) {
-                if (isCurrentlyOnline) revalidatePageInBackground(uri, bodyFile, metaFile);
+                // (saved pages are refreshed when the person LEAVES them - see refreshLeftPage - never while opening/viewing)
                 try {
                     java.util.Map<String, String> hh = new java.util.HashMap<>();
                     hh.put("Cache-Control", "no-store");
@@ -1288,7 +1294,11 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        if (!isCurrentlyOnline) {
+        // SAVED PAGES ONLY: a page that is saved on the phone always opens from the saved copy, online or offline.
+        // A page that is not saved yet is downloaded and saved first (fetchAndCache below), then shown from that copy.
+        boolean plainPage = request.isForMainFrame() && uri.getQuery() == null;
+        boolean haveSaved = plainPage && (PageKeeper.snapshotFor(this, uri) != null || (bodyFile.exists() && metaFile.exists()));
+        if (!isCurrentlyOnline || haveSaved) {
             // Prefer the snapshot written by PageKeeper (shell + the page's full code) when it is newer than the
             // app's own cached copy, or when the app has no cached copy of this page at all.
             if (request.isForMainFrame() && uri.getQuery() == null) {
@@ -1303,7 +1313,8 @@ public class MainActivity extends AppCompatActivity {
                 File snap = PageKeeper.snapshotFor(this, uri);
                 if (snap != null) return serveSnapshot(snap);
             }
-            return cached;
+            if (cached != null || !isCurrentlyOnline) return cached;
+            // saved copy unreadable: fall through and download it again
         }
 
         // The OS can report a validated network even when a carrier is
@@ -1319,13 +1330,6 @@ public class MainActivity extends AppCompatActivity {
             // right now and quietly refresh the saved copy in the background, so
             // the next tap has the newest version. Only the page's own JS then
             // fetches the changing data.
-            if (PageSync.instantEnabled(this) && bodyFile.exists() && metaFile.exists()) {
-                WebResourceResponse saved = serveFromCacheFile(bodyFile, metaFile, uri);
-                if (saved != null) {
-                    revalidatePageInBackground(uri, bodyFile, metaFile);
-                    return saved;
-                }
-            }
             return fetchAndCache(uri, bodyFile, metaFile);
         }
 
@@ -1346,6 +1350,46 @@ public class MainActivity extends AppCompatActivity {
     private final java.util.Map<String, Long> lastRevalidate = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Re-downloads a saved page (conditional request) without making the person wait. */
+    private static String stripFrag(String u) {
+        if (u == null) return "";
+        int i = u.indexOf('#');
+        return i < 0 ? u : u.substring(0, i);
+    }
+
+    private final java.util.Map<String, Long> lastLeaveCheck = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Called when the person leaves a page (opens another one, or leaves the app): checks whether the site has a newer
+     * version of that page's code and, only if so, downloads it into the saved copy. The page on screen is never touched,
+     * so the next time it is opened it is already the newest saved version.
+     */
+    private void refreshLeftPage(final String leftUrl) {
+        try {
+            if (leftUrl == null || leftUrl.isEmpty() || !isCurrentlyOnline) return;
+            final String clean = stripFrag(leftUrl);
+            final Uri u = Uri.parse(clean);
+            String scheme = u.getScheme();
+            if (scheme == null || !(scheme.equals("http") || scheme.equals("https"))) return;
+            Uri home = Uri.parse(homeUrl.replace("#chrome", ""));
+            if (u.getHost() == null || !u.getHost().equalsIgnoreCase(home.getHost())) return;
+            if (u.getQuery() != null || isSensitiveUrl(u)) return;
+            long now = System.currentTimeMillis();
+            Long last = lastLeaveCheck.get(clean);
+            if (last != null && now - last < 30_000L) return;
+            lastLeaveCheck.put(clean, now);
+            final String ua = webView.getSettings().getUserAgentString();
+            final Context app = getApplicationContext();
+            if (prefetchExecutor == null || prefetchExecutor.isShutdown()) {
+                prefetchExecutor = java.util.concurrent.Executors.newFixedThreadPool(2);
+            }
+            prefetchExecutor.submit(() -> {
+                try {
+                    if (AppDbSync.checkPage(app, homeUrl.replace("#chrome", ""), ua, assetCache, clean)) HotPages.remove(clean);
+                } catch (Throwable ignored) { }
+            });
+        } catch (Throwable ignored) { }
+    }
+
     private void revalidatePageInBackground(final Uri uri, final File bodyFile, final File metaFile) {
         try {
             final String key = uri.toString();

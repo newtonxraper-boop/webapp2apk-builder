@@ -113,6 +113,20 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
     isSlow: () => slow,
     dataSaver: () => saver,
   });
+  // window.AndroidDB - same names as the APK, used by kn_db.js (page code is kept on this computer; data comes from app_db.php)
+  const db = {
+    queueWrite: (name, fieldsJson, id) => !!ipcRenderer.sendSync('w2a:db', 'queueWrite', String(name || ''), String(fieldsJson || '{}'), String(id || '')),
+    cached: (set) => String(ipcRenderer.sendSync('w2a:db', 'cached', String(set || '')) || ''),
+    status: () => String(ipcRenderer.sendSync('w2a:db', 'status') || '{}'),
+    syncNow: (cb) => {
+      ipcRenderer.invoke('w2a:db-sync').then(() => {
+        if (typeof cb === 'string' && /^[A-Za-z_$][A-Za-z0-9_$.]*$/.test(cb)) {
+          try { webFrame.executeJavaScript('try{window.' + cb + '&&window.' + cb + '()}catch(e){}'); } catch (e) { /* ignore */ }
+        }
+      }).catch(() => {});
+    },
+  };
+  expose('AndroidDB', db);
   expose('AndroidShare', { shareText, shareFileBase64 });
   expose('AndroidPrint', { printPage });
   expose('AndroidScanQR', { scan: scanQR });

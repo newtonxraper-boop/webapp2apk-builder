@@ -36,6 +36,8 @@ const { UsageTracker } = require('./lib/usage');
 const { PageCache, isSensitiveUrl } = require('./lib/offline-cache');
 const { AssetCache } = require('./lib/asset-cache');
 const { OfflineQueue } = require('./lib/offline-queue');
+const { AppDb, buildWriteItem } = require('./lib/app-db');
+const { isSavedOnlyUrl } = require('./lib/saved-only');
 const { Connectivity } = require('./lib/connectivity');
 const { probe } = require('./lib/reachability');
 const { CredentialVault } = require('./lib/vault');
@@ -421,7 +423,13 @@ async function attemptRealRefresh() {
     if (state.view === 'offline-page' && state.lastCacheMissUrl) {
       guest.loadURL(state.lastCacheMissUrl).catch(() => {});
     } else if (state.view === 'cached' && state.showingCachedFor) {
-      guest.loadURL(state.showingCachedFor).catch(() => {});
+      const u = state.showingCachedFor;
+      if (isOnline() && cache && savedEligible(u)) {
+        try { await cache.replaceFromNetwork(u); } catch (e) { /* keep the old copy */ }   // Refresh = update the saved copy now
+        await openSavedPage(u, cache.has(u));
+      } else {
+        guest.loadURL(u).catch(() => {});
+      }
     } else {
       guest.reload();
     }
@@ -509,6 +517,14 @@ function cachePageInBackground(url) {
   // Same page loaded again: drop the old saved copy first, then save the fresh one.
   try { if (cache.has(url)) cache.remove(url); } catch (e) { /* best-effort */ }
   cache.replaceFromNetwork(url).catch(() => {});
+}
+
+// Page keeping (desktop twin of Android's AppDbSync): every page's code (re-downloaded only when its version changed)
+// plus the signed-in person's database datasets, stored on this computer. Skipped while offline / on Data saver.
+let appDb = null;
+async function keepPagesAndData(force) {
+  if (!appDb || !isOnline() || (dataSaverActive() && !force)) return;
+  try { await appDb.runAll(!!force); broadcastState(); } catch (e) { /* best-effort */ }
 }
 
 async function prefetchNavTabs() {
@@ -889,6 +905,7 @@ function createWindow(startUrl) {
   // coming back from a minimise while kiosk is on: cover the whole screen again
   mainWindow.on('restore', () => { if (isKiosk()) applyKiosk(); });
 
+  mainWindow.on('blur', () => { if (state.currentPage) refreshLeftPage(state.currentPage); });   // leaving the app = leaving the page
   mainWindow.on('session-end', () => { isQuitting = true; }); // Windows sign-out / shutdown must not be blocked by hide-to-tray
 
   mainWindow.on('closed', () => {
@@ -930,13 +947,76 @@ function trackNavigationTarget(url) {
     const p = new URL(url).pathname.toLowerCase();
     if (p.includes('logout') && sameHost(url, config.app_url)) {
       if (vault) vault.clear();
+      if (appDb) appDb.clearData();          // the signed-out person's stored database data
       state.pendingCredentials = null;
       state.skipAutoLoginOnce = true;
     }
   } catch (e) { /* ignore */ }
 }
 
+// ---------------------------------------------------------------------------
+// saved pages only + update-on-leave (same rules as the Android app)
+// ---------------------------------------------------------------------------
+const savingNow = new Set();
+const lastLeaveCheck = new Map();
+
+function savedEligible(url) {
+  return !!cache && isSavedOnlyUrl(url, config.app_url, (u) => cache.isCacheable(u));
+}
+
+function stripHash(u) { const i = u.indexOf('#'); return i < 0 ? u : u.slice(0, i); }
+
+/** Runs for every main-frame request. Returns true when this module takes over (the network load is cancelled). */
+function savedOnlyIntercept(details) {
+  if (!details || details.resourceType !== 'mainFrame' || (details.method || 'GET') !== 'GET') return false;
+  const url = stripHash(details.url || '');
+  if (state.bypassUrl === url) { state.bypassUrl = null; return false; }      // we asked for the live page ourselves
+  if (!savedEligible(url)) return false;
+  const saved = cache.has(url);
+  if (!saved && !isOnline()) return false;                                     // nothing saved and no internet: normal offline handling
+  if (state.currentPage && state.currentPage !== url) refreshLeftPage(state.currentPage);   // the person is leaving that page
+  setImmediate(() => { openSavedPage(url, saved).catch(() => {}); });
+  return true;
+}
+
+async function openSavedPage(url, saved) {
+  const contents = guest;
+  if (!isLive(contents)) return;
+  if (!saved) {
+    if (savingNow.has(url)) return;
+    savingNow.add(url);
+    let ok = false;
+    try { const r = await cache.fetchAndCache(url); ok = !!(r && r.stored); } catch (e) { ok = false; }
+    savingNow.delete(url);
+    if (!ok) { state.bypassUrl = url; contents.loadURL(url).catch(() => {}); return; }   // could not be saved (too large, redirect...): load it normally
+  }
+  const entry = cache.read(url);
+  const dataUrl = entry ? cache.toDataUrl(entry, url) : null;
+  if (!dataUrl || dataUrl.length > 1900000) { state.bypassUrl = url; contents.loadURL(url).catch(() => {}); return; }
+  state.view = 'cached';
+  state.showingCachedFor = url;
+  state.lastCacheMissUrl = null;
+  state.currentPage = url;
+  state.startupDone = true;                       // no "slow start" snapshot: the saved page is already what is shown
+  clearTimeout(state.startupTimer); state.startupTimer = null;
+  clearPoorRetry();
+  try { await contents.loadURL(dataUrl, { baseURLForDataURL: url }); } catch (e) { /* superseded by another navigation */ }
+}
+
+/** The person left this page (opened another, or left the app): look for a newer version and update the SAVED copy only. */
+function refreshLeftPage(url) {
+  try {
+    if (!appDb || !cache || !url || !isOnline() || dataSaverActive() || !savedEligible(url)) return;
+    const now = Date.now();
+    if (now - (lastLeaveCheck.get(url) || 0) < 30000) return;
+    lastLeaveCheck.set(url, now);
+    if (lastLeaveCheck.size > 300) lastLeaveCheck.clear();
+    appDb.checkPage(url).catch(() => {});
+  } catch (e) { /* best-effort */ }
+}
+
 function onMainFrameCommitted(url) {
+  if (isHttpUrl(url) && sameHost(url, config.app_url)) state.currentPage = stripHash(url);
   // Save the captured login once the person has moved on from the login page
   // (i.e. it actually worked), mirroring the APK's onPageFinished logic.
   const cameFromLogin = state.lastPageUrl && isSensitiveUrl(state.lastPageUrl);
@@ -1455,6 +1535,7 @@ function registerIpc() {
       shareUrlOrText({ urls: [url] });
     },
     'clear-cache': () => {
+      if (appDb) appDb.clearData();
       const n = cache.clear() + assetCache.clear();
       toast('Offline cache cleared');
       return n;
@@ -1587,6 +1668,26 @@ function registerIpc() {
     };
   });
 
+  // window.AndroidDB (same names as the APK): queueWrite / cached / status are tiny and answered at once; syncNow is async.
+  ipcMain.on('w2a:db', (event, op, a, b, c) => {
+    if (!isGuestSender(event.sender) || !appDb) { event.returnValue = op === 'queueWrite' ? false : ''; return; }
+    if (op === 'cached') { event.returnValue = appDb.cached(String(a || '')); return; }
+    if (op === 'status') { event.returnValue = appDb.status(queue ? queue.size() : 0); return; }
+    if (op === 'queueWrite') {
+      const item = buildWriteItem(appDb.endpoint(), a, b, c);
+      const r = item ? queue.enqueue(item) : { ok: false };
+      if (r.ok) { refreshQueueSize(); broadcastState(); if (isOnline()) flushQueue(); }
+      event.returnValue = !!r.ok;
+      return;
+    }
+    event.returnValue = '';
+  });
+  ipcMain.handle('w2a:db-sync', async (event) => {
+    if (!isGuestSender(event.sender)) return false;
+    await keepPagesAndData(true);
+    return true;
+  });
+
   ipcMain.handle('w2a:enqueue', (event, json) => {
     if (!isGuestSender(event.sender) || typeof json !== 'string' || json.length > 40 * 1024 * 1024) return { ok: false };
     const r = queue.enqueue(json);
@@ -1682,7 +1783,10 @@ function setupSession() {
     if (ses.webRequest) {
       const appHost = hostOf(config.app_url);
       ses.webRequest.onBeforeRequest((details, cb) => {
-        cb(dataSaverActive() && shouldBlockRequest(details, appHost) ? { cancel: true } : {});
+        if (dataSaverActive() && shouldBlockRequest(details, appHost)) { cb({ cancel: true }); return; }
+        // SAVED PAGES ONLY: a page of the app's own site opens from its saved copy (cancel the network load, show the copy).
+        try { if (savedOnlyIntercept(details)) { cb({ cancel: true }); return; } } catch (e) { /* load normally */ }
+        cb({});
       });
       ses.webRequest.onHeadersReceived((details, cb) => {
         cb(dataSaverActive() && shouldBlockByHeaders(details) ? { cancel: true } : {});
@@ -1875,6 +1979,12 @@ function start() {
       fetcher: netutil.makePageFetcher(ses),
       assetCache,
     });
+    appDb = new AppDb({
+      dir: path.join(userData, 'appdb'),
+      homeUrl: config.app_url,
+      requester: netutil.makeAppDbRequester(ses),
+      cache,
+    });
     queue = new OfflineQueue({
       file: path.join(userData, 'offline_queue.jsonl'),
       sender: netutil.makeQueueSender(ses),
@@ -1908,6 +2018,7 @@ function start() {
           guest.loadURL(state.showingCachedFor).catch(() => {});
         }
         flushQueue();
+        keepPagesAndData(false);
         checkForUpdate();
         uploadPendingCrash();
         if (state.view === 'offline-page' && state.lastCacheMissUrl && isLive(guest)) {
@@ -1953,7 +2064,8 @@ function start() {
       try { await speedProbe(config.app_url, 'HEAD', 8000); netQuality.record('probe', Date.now() - t0); } catch (e) { /* offline handling lives in connectivity */ }
     }, 45 * 1000).unref();
     // Re-warm the favourite pages now and then (skipped by itself on Data saver).
-    setInterval(() => { prefetchNavTabs(); }, 30 * 60 * 1000).unref();
+    setInterval(() => { prefetchNavTabs(); keepPagesAndData(false); }, 30 * 60 * 1000).unref();
+    setTimeout(() => keepPagesAndData(false), 4000).unref();   // first sync shortly after the window opens
 
     if (queue.size() > 0 && isOnline()) flushQueue();
     checkForUpdate();

@@ -199,6 +199,64 @@ final class AppDbSync {
         return true;
     }
 
+    private static volatile JSONObject lastManifest;
+    private static volatile long lastManifestAt = 0;
+
+    /**
+     * Update check for ONE page, run when the person leaves it: compares the site's current code version of that page with
+     * the stored one and downloads it again only if it changed (or is missing). A site without app_db.php (or a page the
+     * site does not list) falls back to the older PageKeeper refresh.
+     */
+    static boolean checkPage(Context ctx, String homeUrl, String ua, AssetCache assets, String pageUrl) {
+        final Context app = ctx.getApplicationContext();
+        try {
+            Uri u = Uri.parse(pageUrl);
+            String path = u.getPath() == null || u.getPath().isEmpty() ? "/" : u.getPath();
+            String name = path.substring(path.lastIndexOf('/') + 1);
+            JSONObject m;
+            long now = System.currentTimeMillis();
+            if (lastManifest != null && now - lastManifestAt < 20_000) m = lastManifest;
+            else {
+                m = getJson(endpoint(homeUrl) + "?action=pages", ua);
+                if (m != null && m.optBoolean("ok")) { lastManifest = m; lastManifestAt = now; }
+            }
+            JSONObject entry = null;
+            if (m != null && m.optBoolean("ok") && !name.isEmpty()) {
+                JSONArray pages = m.optJSONArray("pages");
+                for (int i = 0; pages != null && i < pages.length(); i++) {
+                    JSONObject p = pages.optJSONObject(i);
+                    if (p != null && name.equals(p.optString("name"))) { entry = p; break; }
+                }
+            }
+            if (entry == null) { PageKeeper.keep(app, pageUrl, homeUrl, ua, assets); return false; }   // not in the manifest: older method
+
+            String v = entry.optString("v", "");
+            File vf = new File(root(app), "pages/_versions.json");
+            File snap = PageKeeper.snapshotFor(app, u);
+            synchronized (AppDbSync.class) {
+                JSONObject old = readJson(vf);
+                JSONObject pagesNow = old == null ? null : old.optJSONObject("pages");
+                boolean sharedSame = old != null && m.optString("shared", "").equals(old.optString("shared", ""));
+                if (snap != null && pagesNow != null && v.equals(pagesNow.optString(name, "")) && sharedSame) return false;   // already the newest
+            }
+            boolean ok = PageKeeper.save(app, pageUrl, path, ua, assets);
+            if (ok) {
+                synchronized (AppDbSync.class) {
+                    JSONObject old = readJson(vf);
+                    if (old == null) old = new JSONObject();
+                    JSONObject pagesNow = old.optJSONObject("pages");
+                    if (pagesNow == null) pagesNow = new JSONObject();
+                    pagesNow.put(name, v);
+                    old.put("pages", pagesNow);
+                    if (!old.has("shared")) old.put("shared", m.optString("shared", ""));
+                    writeAtomic(vf, old.toString().getBytes("UTF-8"));
+                }
+            }
+            return ok;
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
     // ---------------------------------------------------------------- 2. data
 
     /** Downloads the datasets this person may read and stores the ones that changed. Returns true when the site answered. */
