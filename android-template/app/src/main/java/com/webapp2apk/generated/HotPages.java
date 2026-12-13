@@ -29,9 +29,6 @@ final class HotPages {
 
     static synchronized byte[] get(String url) { return MAP.get(url); }
 
-    /** Forget one page held in memory (its saved copy was just updated), so the next open reads the new version. */
-    static synchronized void remove(String url) { MAP.remove(url); }
-
     static synchronized void put(String url, byte[] data) {
         if (url == null || data == null || data.length == 0 || data.length > MAX_ONE) return;
         byte[] old = MAP.put(url, data);
