@@ -273,6 +273,19 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
+        // a site's service worker loads files itself: give it the saved copies too
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            final android.content.Context app = getApplicationContext();
+            final String home = homeUrl;
+            android.webkit.ServiceWorkerController.getInstance().setServiceWorkerClient(new android.webkit.ServiceWorkerClient() {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                    return SiteStore.serve(app, home, request);
+                }
+            });
+        }
+        SiteStore.warm(this, homeUrl);
+
         nfcAdapter = NfcAdapter.getDefaultAdapter(this);
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
         geofencingClient = LocationServices.getGeofencingClient(this);
@@ -794,6 +807,8 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                WebResourceResponse kept = SiteStore.serve(MainActivity.this, homeUrl, request);
+                if (kept != null) return kept;
                 // Files the site saved in its app-data folder: https://<site>/__appdata__/...
                 WebResourceResponse stored = StorageBridge.serve(MainActivity.this,
                         Uri.parse(homeUrl).getHost(), request.getUrl(), request.getRequestHeaders());
@@ -926,6 +941,12 @@ public class MainActivity extends AppCompatActivity {
                 } catch (Exception e) {
                     return null;
                 }
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                recreate();   // Android killed the page engine: rebuild instead of staying blank
+                return true;
             }
 
             @Override
