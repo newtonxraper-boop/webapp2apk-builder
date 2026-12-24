@@ -3051,7 +3051,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateOfflineBanner(boolean online) {
         if (pendingBannerUpdate != null) bannerDebounceHandler.removeCallbacks(pendingBannerUpdate);
-        pendingBannerUpdate = () -> offlineBanner.setVisibility(online ? View.GONE : View.VISIBLE);
+        pendingBannerUpdate = () -> offlineBanner.setVisibility(View.GONE);   // no bar: the site shows its own status
         bannerDebounceHandler.postDelayed(pendingBannerUpdate, online ? 600 : 0);
 
         // Keep the widget's status line in sync with whatever the in-app
