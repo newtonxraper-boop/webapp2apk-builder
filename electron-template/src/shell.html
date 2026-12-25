@@ -670,7 +670,7 @@
   // ---------------------------------------------------------- state -> UI
   function applyState(s) {
     current = Object.assign(current, s);
-    $('offlineBanner').classList.toggle('show', !s.online);
+    $('offlineBanner').classList.remove('show'); // no bar: the site shows its own status
     $('tbDot').classList.toggle('off', !s.online);
     document.body.classList.toggle('kiosk', !!s.kiosk);
     $('updateBanner').classList.toggle('show', !!s.updateUrl);

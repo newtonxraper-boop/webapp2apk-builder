@@ -127,6 +127,14 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
     },
   };
   expose('AndroidDB', db);
+  const file = (op, name, data) => ipcRenderer.sendSync('w2a:file', op, String(name || ''), data);
+  expose('AndroidStorage', {
+    saveText: (n, t) => file('saveText', n, String(t)),
+    saveBase64: (n, d) => file('saveBase64', n, String(d)),
+    readText: (n) => file('readText', n),
+    exists: (n) => file('exists', n),
+    remove: (n) => file('remove', n),
+  });
   expose('AndroidShare', { shareText, shareFileBase64 });
   expose('AndroidPrint', { printPage });
   expose('AndroidScanQR', { scan: scanQR });

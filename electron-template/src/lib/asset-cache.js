@@ -19,9 +19,9 @@ const crypto = require('crypto');
 const { sameHost, isHttpUrl } = require('./config');
 const { MAX_ASSET_BYTES } = require('./inline-assets');
 
-const MAX_CACHE_BYTES = 40 * 1024 * 1024;
-const MAX_CACHE_FILE_COUNT = 800;
-const MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000; // stale assets are worse than none - drop after 2 weeks
+const MAX_CACHE_BYTES = 500 * 1024 * 1024;
+const MAX_CACHE_FILE_COUNT = 5000;
+const MAX_AGE_MS = Infinity; // never expire: a computer may stay offline for months
 
 const CACHEABLE_MIME_PREFIXES = ['text/css', 'application/javascript', 'text/javascript', 'image/', 'font/', 'application/font', 'application/x-font'];
 

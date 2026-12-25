@@ -27,9 +27,9 @@ const { extractAssetUrls, inlineAssets } = require('./inline-assets');
 
 const SENSITIVE_URL_KEYWORDS = ['login', 'logout', 'signin', 'signup', 'checkout', 'payment', 'cart'];
 
-const MAX_CACHE_BYTES_CAP = 100 * 1024 * 1024;
-const MAX_CACHE_BYTES_FLOOR = 10 * 1024 * 1024;
-const MAX_CACHE_FILE_COUNT = 500;
+const MAX_CACHE_BYTES_CAP = 500 * 1024 * 1024;
+const MAX_CACHE_BYTES_FLOOR = 100 * 1024 * 1024;
+const MAX_CACHE_FILE_COUNT = 5000;
 
 // A cached page is shown offline by loading it as a data: URL (see main.js),
 // and Chromium refuses data URLs above ~2 MB once base64-encoded. Anything

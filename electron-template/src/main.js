@@ -38,6 +38,8 @@ const { AssetCache } = require('./lib/asset-cache');
 const { OfflineQueue } = require('./lib/offline-queue');
 const { AppDb, buildWriteItem } = require('./lib/app-db');
 const { isSavedOnlyUrl } = require('./lib/saved-only');
+const { fileOp } = require('./lib/app-files');
+const { createSiteStore } = require('./lib/site-store');
 const { Connectivity } = require('./lib/connectivity');
 const { probe } = require('./lib/reachability');
 const { CredentialVault } = require('./lib/vault');
@@ -127,6 +129,21 @@ function toast(message) {
   sendShell('shell:toast', String(message));
 }
 
+// Saved site files. They answer requests only while offline, so online traffic is untouched.
+let siteStore = null;
+let servingStored = false;
+function serveStored(on) {
+  if (!siteStore || !ses || !ses.protocol || on === servingStored) return;
+  servingStored = on;
+  const scheme = new URL(config.app_url).protocol.slice(0, -1);
+  if (!on) { ses.protocol.unhandle(scheme); return; }
+  ses.protocol.handle(scheme, (request) => {
+    const kept = request.method === 'GET' ? siteStore.read(request.url) : null;
+    if (kept) return new Response(kept.body, { headers: { 'content-type': kept.type } });
+    return ses.fetch(request, { bypassCustomProtocolHandlers: true });
+  });
+}
+
 function isOnline() {
   return connectivity ? connectivity.online : true;
 }
@@ -186,6 +203,7 @@ function broadcastState() {
 }
 
 function broadcastOnlineToGuest() {
+  serveStored(!isOnline());
   if (isLive(guest)) guest.send('w2a:online', isOnline());
 }
 
@@ -352,6 +370,13 @@ function navigateGuest(url) {
 
 async function showOfflineFallback(contents, failedUrl) {
   if (!isLive(contents)) return;
+  if (siteStore && siteStore.has(failedUrl) && state.triedStored !== failedUrl) {
+    state.triedStored = failedUrl; // once, so a bad copy can't loop
+    serveStored(true);
+    state.view = 'live';
+    contents.loadURL(failedUrl).catch(() => {});
+    return;
+  }
   const entry = cache ? cache.read(failedUrl) : null;
   const dataUrl = entry ? cache.toDataUrl(entry, failedUrl) : null;
   if (dataUrl) {
@@ -1223,6 +1248,7 @@ function attachGuestHandlers(contents) {
       prefetchNavTabs();
     }
     if (isOnline()) cachePageInBackground(url);
+    if (isOnline() && siteStore) { state.triedStored = null; siteStore.save(url); }
   });
 
   contents.on('render-process-gone', (e, details) => {
@@ -1668,6 +1694,13 @@ function registerIpc() {
     };
   });
 
+  // window.AndroidStorage: files kept in the app's own data folder; only the app's site may use it
+  ipcMain.on('w2a:file', (event, op, name, data) => {
+    const from = event.senderFrame ? event.senderFrame.url : '';
+    const ours = isGuestSender(event.sender) && (sameHost(from, config.app_url) || (from.startsWith('data:') && state.view === 'cached'));
+    event.returnValue = ours ? fileOp(path.join(app.getPath('userData'), 'appdata'), op, name, data) : (op === 'readText' ? '' : false);
+  });
+
   // window.AndroidDB (same names as the APK): queueWrite / cached / status are tiny and answered at once; syncNow is async.
   ipcMain.on('w2a:db', (event, op, a, b, c) => {
     if (!isGuestSender(event.sender) || !appDb) { event.returnValue = op === 'queueWrite' ? false : ''; return; }
@@ -1768,6 +1801,9 @@ function registerIpc() {
 
 function setupSession() {
   ses = session.fromPartition(PARTITION);
+  siteStore = createSiteStore({ dir: path.join(app.getPath('userData'), 'sitestore'), home: config.app_url, fetch: (u) => ses.fetch(u, { bypassCustomProtocolHandlers: true }) });
+  siteStore.save(config.app_url);
+  siteStore.save(new URL('sw.js', config.app_url).href);
 
   // Present as plain Chrome: the default UA contains "Electron/x.y.z" and the
   // app's name, which some sites treat as an unsupported browser.

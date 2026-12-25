@@ -27,14 +27,14 @@ import androidx.core.content.ContextCompat;
  */
 public class KeepAliveService extends Service {
 
-    public static final String K_BACKGROUND = "background_enabled";
+    public static final String K_BACKGROUND = "background_keep_alive_v2";   // new key: old "on" choices start off again
     private static final String CHANNEL_ID = "keep_alive";
     private static final int NOTIF_ID = 7411;
 
     public static boolean isEnabled(Context c) {
         SharedPreferences p = c.getApplicationContext()
                 .getSharedPreferences(UpdateManager.PREFS, Context.MODE_PRIVATE);
-        return p.getBoolean(K_BACKGROUND, App.appConfig.optBoolean("background_enabled", true));
+        return p.getBoolean(K_BACKGROUND, false);   // off: no permanent notification; scheduled workers still run
     }
 
     public static void setEnabled(Context c, boolean enabled) {
